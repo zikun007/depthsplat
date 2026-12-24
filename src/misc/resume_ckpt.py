@@ -14,8 +14,7 @@ def find_latest_ckpt(ckpt_dir):
     # Check if there are any .ckpt files in the directory
     if not ckpt_files:
         raise ValueError(f"No .ckpt files found in {ckpt_dir}.")
-    else:
-        # Find the file with the maximum step
-        latest_ckpt_file = max(ckpt_files, key=extract_step)
+    # Find the file with the maximum step
+    latest_ckpt_file = max(ckpt_files, key=extract_step)
 
-        return ckpt_dir / latest_ckpt_file
+    return ckpt_dir / latest_ckpt_file

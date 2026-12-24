@@ -1,4 +1,5 @@
-from typing import Callable, Literal, TypedDict
+from collections.abc import Callable, Iterable
+from typing import Any, Literal, TypedDict
 
 from jaxtyping import Float, Int64
 from torch import Tensor
@@ -14,6 +15,7 @@ Stage = Literal["train", "val", "test"]
 
 
 class BatchedViews(TypedDict, total=False):
+    depth: Float[Tensor, "batch _ _ _"]  # batch view height width
     extrinsics: Float[Tensor, "batch _ 4 4"]  # batch view 4 4
     intrinsics: Float[Tensor, "batch _ 3 3"]  # batch view 3 3
     image: Float[Tensor, "batch _ _ _ _"]  # batch view channel height width
@@ -48,3 +50,7 @@ DataShim = Callable[[BatchedExample], BatchedExample]
 
 AnyExample = BatchedExample | UnbatchedExample
 AnyViews = BatchedViews | UnbatchedViews
+
+# Type alias retained for callers that only need the dict shape.
+JsonDict = dict[str, Any]
+IterableExample = Iterable[AnyExample]

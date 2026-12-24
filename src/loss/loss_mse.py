@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Any
 
 from jaxtyping import Float
 from torch import Tensor
@@ -26,9 +27,11 @@ class LossMse(Loss[LossMseCfg, LossMseCfgWrapper]):
         batch: BatchedExample,
         gaussians: Gaussians,
         global_step: int,
-        l1_loss: bool,
-        clamp_large_error: float,
-        valid_depth_mask: Tensor | None
+        l1_loss: bool = False,
+        clamp_large_error: float = 0.0,
+        valid_depth_mask: Tensor | None = None,
+        *args: Any,
+        **kwargs: Any,
     ) -> Float[Tensor, ""]:
         delta = prediction.color - batch["target"]["image"]
 
@@ -36,7 +39,7 @@ class LossMse(Loss[LossMseCfg, LossMseCfgWrapper]):
             delta = delta[~valid_depth_mask]
 
         if clamp_large_error > 0:
-            valid_mask = (delta ** 2) < clamp_large_error
+            valid_mask = (delta**2) < clamp_large_error
             delta = delta[valid_mask]
 
         if l1_loss:

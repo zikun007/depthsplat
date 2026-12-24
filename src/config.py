@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Optional, Type, TypeVar
+from typing import Any, Literal, cast
 
 from dacite import Config, from_dict
 from omegaconf import DictConfig, OmegaConf
@@ -14,13 +14,13 @@ from .model.model_wrapper import OptimizerCfg, TestCfg, TrainCfg
 
 @dataclass
 class CheckpointingCfg:
-    load: Optional[str]  # Not a path, since it could be something like wandb://...
+    load: str | None  # Not a path, since it could be something like wandb://...
     every_n_train_steps: int
     save_top_k: int
-    pretrained_model: Optional[str]
-    pretrained_monodepth: Optional[str]
-    pretrained_mvdepth: Optional[str]
-    pretrained_depth: Optional[str]
+    pretrained_model: str | None
+    pretrained_monodepth: str | None
+    pretrained_mvdepth: str | None
+    pretrained_depth: str | None
     no_strict_load: bool
     resume: bool
 
@@ -62,18 +62,17 @@ TYPE_HOOKS = {
 }
 
 
-T = TypeVar("T")
-
-
-def load_typed_config(
+def load_typed_config[T](
     cfg: DictConfig,
-    data_class: Type[T],
-    extra_type_hooks: dict = {},
+    data_class: type[T],
+    extra_type_hooks: dict | None = None,
 ) -> T:
+    hooks = {**TYPE_HOOKS, **(extra_type_hooks or {})}
+    data = cast(dict[str, Any], OmegaConf.to_container(cfg))
     return from_dict(
         data_class,
-        OmegaConf.to_container(cfg),
-        config=Config(type_hooks={**TYPE_HOOKS, **extra_type_hooks}),
+        data,
+        config=Config(type_hooks=hooks),
     )
 
 
@@ -83,10 +82,7 @@ def separate_loss_cfg_wrappers(joined: dict) -> list[LossCfgWrapper]:
     class Dummy:
         dummy: LossCfgWrapper
 
-    return [
-        load_typed_config(DictConfig({"dummy": {k: v}}), Dummy).dummy
-        for k, v in joined.items()
-    ]
+    return [load_typed_config(DictConfig({"dummy": {k: v}}), Dummy).dummy for k, v in joined.items()]
 
 
 def load_typed_root_config(cfg: DictConfig) -> RootCfg:

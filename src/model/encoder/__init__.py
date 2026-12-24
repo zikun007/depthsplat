@@ -12,7 +12,7 @@ ENCODERS = {
 EncoderCfg = EncoderDepthSplatCfg
 
 
-def get_encoder(cfg: EncoderCfg) -> tuple[Encoder, Optional[EncoderVisualizer]]:
+def get_encoder(cfg: EncoderCfg) -> tuple[Encoder, EncoderVisualizer | None]:
     encoder, visualizer = ENCODERS[cfg.name]
     encoder = encoder(cfg)
     if visualizer is not None:

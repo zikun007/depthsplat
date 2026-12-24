@@ -1,20 +1,17 @@
+import argparse
+import json
+import os
 import subprocess
-import sys
+from glob import glob
 from pathlib import Path
-from typing import Literal, TypedDict
-from PIL import Image
+from typing import Literal, TypedDict, cast
 
 import numpy as np
 import torch
 from jaxtyping import Float, Int, UInt8
+from PIL import Image
 from torch import Tensor
 from tqdm import tqdm
-import argparse
-import json
-import os
-
-from glob import glob
-
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--input_dir", type=str, help="original dataset directory")
@@ -45,16 +42,16 @@ TARGET_BYTES_PER_CHUNK = int(2e8)
 
 
 def get_example_keys(stage: Literal["test", "train"]) -> list[str]:
-    image_keys = set(
+    image_keys = {
         example.name
         for example in tqdm(list((INPUT_DIR / stage).iterdir()), desc="Indexing scenes")
         if example.is_dir() and not example.name.startswith(".")
-    )
+    }
     # keys = image_keys & metadata_keys
     keys = image_keys
     # print(keys)
     print(f"Found {len(keys)} keys.")
-    return sorted(list(keys))
+    return sorted(keys)
 
 
 def get_size(path: Path) -> int:
@@ -88,11 +85,9 @@ class Example(Metadata):
 
 
 def load_metadata(example_path: Path) -> Metadata:
-    blender2opencv = np.array(
-        [[1, 0, 0, 0], [0, -1, 0, 0], [0, 0, -1, 0], [0, 0, 0, 1]]
-    )
+    blender2opencv = np.array([[1, 0, 0, 0], [0, -1, 0, 0], [0, 0, -1, 0], [0, 0, 0, 1]])
     url = str(example_path).split("/")[-3]
-    with open(example_path, "r") as f:
+    with open(example_path) as f:
         meta_data = json.load(f)
 
     store_h, store_w = meta_data["h"], meta_data["w"]
@@ -112,9 +107,7 @@ def load_metadata(example_path: Path) -> Metadata:
     opencv_c2ws = []  # will be used to calculate camera distance
 
     for frame in meta_data["frames"]:
-        timestamps.append(
-            int(os.path.basename(frame["file_path"]).split(".")[0].split("_")[-1])
-        )
+        timestamps.append(int(os.path.basename(frame["file_path"]).split(".")[0].split("_")[-1]))
         camera = [saved_fx, saved_fy, saved_cx, saved_cy, 0.0, 0.0]
         # transform_matrix is in blender c2w, while we need to store opencv w2c matrix here
         opencv_c2w = np.array(frame["transform_matrix"]) @ blender2opencv
@@ -133,8 +126,7 @@ def partition_train_test_splits(root_dir, n_test=10):
     sub_folders = sorted(glob(os.path.join(root_dir, "*/")))
     test_list = sub_folders[::n_test]
     train_list = [x for x in sub_folders if x not in test_list]
-    out_dict = {"train": train_list, "test": test_list}
-    return out_dict
+    return {"train": train_list, "test": test_list}
 
 
 def is_image_shape_matched(image_dir, target_shape):
@@ -145,13 +137,10 @@ def is_image_shape_matched(image_dir, target_shape):
     image_path = image_path[0]
     try:
         im = Image.open(image_path)
-    except:
+    except OSError:
         return False
     w, h = im.size
-    if (h, w) == target_shape:
-        return True
-    else:
-        return False
+    return (h, w) == target_shape
 
 
 def legal_check_for_all_scenes(root_dir, target_shape):
@@ -186,7 +175,6 @@ if __name__ == "__main__":
     print("valid scenes:", len(valid_scenes))
 
     for stage in ["test"]:
-
         error_logs = []
         image_dirs = valid_scenes
 
@@ -194,7 +182,7 @@ if __name__ == "__main__":
         chunk_index = 0
         chunk: list[Example] = []
 
-        def save_chunk():
+        def save_chunk(stage=stage):
             global chunk_size
             global chunk_index
             global chunk
@@ -220,7 +208,7 @@ if __name__ == "__main__":
             # Read images and metadata.
             try:
                 images = load_images(image_dir)
-            except:
+            except OSError:
                 print("image loading error")
                 continue
             meta_path = image_dir.parent / "transforms.json"
@@ -229,14 +217,12 @@ if __name__ == "__main__":
                 print(error_msg)
                 error_logs.append(error_msg)
                 continue
-            example = load_metadata(meta_path)
+            example = cast(Example, load_metadata(meta_path))
 
             # Merge the images into the example.
             try:
-                example["images"] = [
-                    images[timestamp.item()] for timestamp in example["timestamps"]
-                ]
-            except:
+                example["images"] = [images[timestamp.item()] for timestamp in example["timestamps"]]
+            except (IndexError, KeyError, OSError):
                 error_msg = f"---------> [ERROR] Some images missing in {key}, skip."
                 print(error_msg)
                 error_logs.append(error_msg)

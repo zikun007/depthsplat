@@ -1,0 +1,185 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "DepthSplat: Train re10k",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "src.main",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "cwd": "${workspaceFolder}",
+      "justMyCode": true,
+      "env": {
+        "CUDA_VISIBLE_DEVICES": "0",
+        "PYTHONPYCACHEPREFIX": "${workspaceFolder}/.pycache"
+      },
+      "args": [
+        "+experiment=re10k",
+        "data_loader.train.batch_size=8",
+        "dataset.test_chunk_interval=10",
+        "dataset.image_shape=[256,448]",
+        "trainer.max_steps=150000",
+        "trainer.num_nodes=1",
+        "model.encoder.num_scales=2",
+        "model.encoder.upsample_factor=4",
+        "model.encoder.lowest_feature_resolution=8",
+        "model.encoder.monodepth_vit_type=vitb",
+        "checkpointing.pretrained_monodepth=pretrained/depth_anything_v2_vitb.pth",
+        "checkpointing.pretrained_mvdepth=pretrained/gmflow-scale1-things-e9887eda.pth",
+        "output_dir=checkpoints/re10k-256x448-depthsplat-base"
+      ]
+    },
+    {
+      "name": "DepthSplat: Train dl3dv",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "src.main",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "cwd": "${workspaceFolder}",
+      "justMyCode": true,
+      "env": {
+        "CUDA_VISIBLE_DEVICES": "0",
+        "PYTHONPYCACHEPREFIX": "${workspaceFolder}/.pycache"
+      },
+      "args": [
+        "+experiment=dl3dv",
+        "data_loader.train.batch_size=1",
+        "dataset.roots=[datasets/dl3dv]",
+        "dataset.view_sampler.num_target_views=8",
+        "dataset.view_sampler.num_context_views=6",
+        "dataset.min_views=2",
+        "dataset.max_views=6",
+        "trainer.max_steps=100000",
+        "trainer.num_nodes=1",
+        "model.encoder.num_scales=2",
+        "model.encoder.upsample_factor=4",
+        "model.encoder.lowest_feature_resolution=8",
+        "model.encoder.monodepth_vit_type=vitb",
+        "wandb.project=depthsplat",
+        "output_dir=checkpoints/dl3dv-256x448-depthsplat-base-randview2-6"
+      ]
+    },
+    {
+      "name": "DepthSplat: Test/Eval re10k",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "src.main",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "cwd": "${workspaceFolder}",
+      "justMyCode": true,
+      "env": {
+        "CUDA_VISIBLE_DEVICES": "0",
+        "PYTHONPYCACHEPREFIX": "${workspaceFolder}/.pycache"
+      },
+      "args": [
+        "+experiment=re10k",
+        "mode=test",
+        "dataset.test_chunk_interval=10",
+        "dataset/image_shape=[256,256]",
+        "dataset/view_sampler=evaluation",
+        "dataset.view_sampler.index_path=assets/evaluation_index_re10k.json",
+        "test.compute_scores=true",
+        "output_dir=outputs/test-re10k"
+      ]
+    },
+    {
+      "name": "DepthSplat: Render video (re10k)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "src.main",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "cwd": "${workspaceFolder}",
+      "justMyCode": true,
+      "env": {
+        "CUDA_VISIBLE_DEVICES": "0",
+        "PYTHONPYCACHEPREFIX": "${workspaceFolder}/.pycache"
+      },
+      "args": [
+        "+experiment=re10k",
+        "mode=test",
+        "dataset.test_chunk_interval=10",
+        "dataset/view_sampler=evaluation",
+        "dataset.view_sampler.index_path=assets/evaluation_index_re10k.json",
+        "dataset.view_sampler.num_context_views=2",
+        "dataset.image_shape=[256,448]",
+        "test.compute_scores=false",
+        "test.save_video=true",
+        "test.save_image=true",
+        "train.no_viz_video=false",
+        "output_dir=outputs/video-re10k"
+      ]
+    },
+    {
+      "name": "DepthSplat: Depth prediction (re10k)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "src.main",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "cwd": "${workspaceFolder}",
+      "justMyCode": true,
+      "env": {
+        "CUDA_VISIBLE_DEVICES": "0",
+        "PYTHONPYCACHEPREFIX": "${workspaceFolder}/.pycache"
+      },
+      "args": [
+        "+experiment=re10k",
+        "mode=test",
+        "dataset.test_chunk_interval=10",
+        "dataset/view_sampler=evaluation",
+        "dataset/view_sampler.num_context_views=2",
+        "dataset.image_shape=[352,640]",
+        "model.encoder.num_scales=2",
+        "model.encoder.upsample_factor=4",
+        "model.encoder.lowest_feature_resolution=8",
+        "model.encoder.monodepth_vit_type=vitb",
+        "train.forward_depth_only=true",
+        "test.compute_scores=false",
+        "test.save_depth=true",
+        "test.save_depth_concat_img=true",
+        "output_dir=outputs/depthsplat-depth-base-re10k"
+      ]
+    },
+    {
+      "name": "DepthSplat: Convert DL3DV test set",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/src/scripts/convert_dl3dv_test.py",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "cwd": "${workspaceFolder}",
+      "justMyCode": true,
+      "env": {
+        "CUDA_VISIBLE_DEVICES": "0",
+        "PYTHONPYCACHEPREFIX": "${workspaceFolder}/.pycache"
+      },
+      "args": [
+        "--input_dir",
+        "datasets/dl3dv_raw",
+        "--output_dir",
+        "datasets/dl3dv",
+        "--img_subdir",
+        "images_8"
+      ]
+    },
+    {
+      "name": "DepthSplat: Convert DL3DV train set",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/src/scripts/convert_dl3dv_train.py",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "cwd": "${workspaceFolder}",
+      "justMyCode": true,
+      "env": {
+        "CUDA_VISIBLE_DEVICES": "0",
+        "PYTHONPYCACHEPREFIX": "${workspaceFolder}/.pycache"
+      },
+      "args": [
+        "--input_dir",
+        "datasets/dl3dv_raw",
+        "--output_dir",
+        "datasets/dl3dv",
+        "--img_subdir",
+        "images_4"
+      ]
+    }
+  ]
+}

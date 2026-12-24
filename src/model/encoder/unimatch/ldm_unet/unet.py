@@ -1,7 +1,5 @@
 from abc import abstractmethod
-from functools import partial
 import math
-from typing import Iterable
 from einops import rearrange
 
 import numpy as np
@@ -13,11 +11,9 @@ import torch
 from .util import (
     checkpoint,
     conv_nd,
-    linear,
     avg_pool_nd,
     zero_module,
     normalization,
-    timestep_embedding,
 )
 from .attention import SpatialTransformer
 
@@ -1115,7 +1111,7 @@ class UNetModel(nn.Module):
 
             if self.cross_attn_condition:
                 for submodule in module:
-                    if 'UNetCrossAttentionBlock' == submodule.__class__.__name__:
+                    if submodule.__class__.__name__ == 'UNetCrossAttentionBlock':
                         h = submodule(h, context)
                     else:
                         h = submodule(h)
@@ -1129,7 +1125,7 @@ class UNetModel(nn.Module):
         # h = self.middle_block(h)
 
         for module in self.middle_block:
-            if 'UNetCrossAttentionBlock' == module.__class__.__name__:
+            if module.__class__.__name__ == 'UNetCrossAttentionBlock':
                 h = module(h, context)
             else:
                 h = module(h)
@@ -1141,7 +1137,7 @@ class UNetModel(nn.Module):
             # h = module(h, emb, context)
             if self.cross_attn_condition:
                 for submodule in module:
-                    if 'UNetCrossAttentionBlock' == submodule.__class__.__name__:
+                    if submodule.__class__.__name__ == 'UNetCrossAttentionBlock':
                         h = submodule(h, context)
                     else:
                         h = submodule(h)

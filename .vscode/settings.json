@@ -1,0 +1,23 @@
+{
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
+  "python.terminal.activateEnvironment": true,
+  "terminal.integrated.env.osx": {
+    "PYTHONPYCACHEPREFIX": "${workspaceFolder}/.pycache"
+  },
+  "terminal.integrated.env.linux": {
+    "PYTHONPYCACHEPREFIX": "${workspaceFolder}/.pycache"
+  },
+  "python.analysis.typeCheckingMode": "off",
+  "python.analysis.extraPaths": ["${workspaceFolder}"],
+  "python.testing.pytestEnabled": false,
+  "editor.formatOnSave": false,
+  "[python]": {
+    "editor.defaultFormatter": "charliermarsh.ruff",
+    "editor.codeActionsOnSave": {
+      "source.organizeImports.ruff": "explicit"
+    }
+  },
+  "ruff.configuration": "${workspaceFolder}/ruff.toml",
+  "ruff.importStrategy": "fromEnvironment",
+  "ty.importStrategy": "fromEnvironment"
+}

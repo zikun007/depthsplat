@@ -1,6 +1,5 @@
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 
 
 def _make_scratch(in_shape, out_shape, groups=1, expand=False):

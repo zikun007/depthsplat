@@ -1,4 +1,4 @@
-from typing import Literal, Optional
+from typing import Literal
 
 import torch
 from einops import einsum, repeat
@@ -18,8 +18,8 @@ def draw_lines(
     width: Scalar,
     cap: Literal["butt", "round", "square"] = "round",
     num_msaa_passes: int = 1,
-    x_range: Optional[Pair] = None,
-    y_range: Optional[Pair] = None,
+    x_range: Pair | None = None,
+    y_range: Pair | None = None,
 ) -> Float[Tensor, "3 height width"]:
     device = image.device
     start = sanitize_vector(start, 2, device)
@@ -76,8 +76,6 @@ def draw_lines(
             dim=0,
             index=repeat(arrangement.argmax(dim=0), "s -> s c", c=3),
         )
-        rgba = torch.cat((top_color, inside_line.any(dim=0).float()[:, None]), dim=-1)
-
-        return rgba
+        return torch.cat((top_color, inside_line.any(dim=0).float()[:, None]), dim=-1)
 
     return render_over_image(image, color_function, device, num_passes=num_msaa_passes)

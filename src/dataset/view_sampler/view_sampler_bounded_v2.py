@@ -1,14 +1,14 @@
-'''
+"""
 Modifiedy from latentSplat and pixelSplat to handle extrapolate and more context views
-'''
+"""
 
+import random
 from dataclasses import dataclass
-from typing import Literal, Optional
+from typing import Literal
 
 import torch
 from jaxtyping import Float, Int64
 from torch import Tensor
-import random
 
 from .view_sampler import ViewSampler
 
@@ -23,7 +23,7 @@ def farthest_point_sample(xyz, npoint):
     """
 
     device = xyz.device
-    B, N, C = xyz.shape
+    B, N, _ = xyz.shape
 
     centroids = torch.zeros(B, npoint, dtype=torch.long).to(device)
     distance = torch.ones(B, N).to(device) * 1e10
@@ -62,8 +62,8 @@ class ViewSamplerBoundedV2Cfg:
     initial_min_distance_between_context_views: int
     initial_max_distance_between_context_views: int
     initial_max_distance_to_context_views: int
-    extra_views_sampling_strategy: Optional[Literal["random", "farthest_point", "equal"]] = "random"
-    target_views_replace_sample: Optional[bool] = True
+    extra_views_sampling_strategy: Literal["random", "farthest_point", "equal"] | None = "random"
+    target_views_replace_sample: bool | None = True
 
 
 class ViewSamplerBoundedV2(ViewSampler[ViewSamplerBoundedV2Cfg]):
@@ -77,7 +77,8 @@ class ViewSamplerBoundedV2(ViewSampler[ViewSamplerBoundedV2Cfg]):
         extrinsics: Float[Tensor, "view 4 4"],
         intrinsics: Float[Tensor, "view 3 3"],
         device: torch.device = torch.device("cpu"),
-        max_num_views: Optional[int] = None,
+        *args,
+        max_num_views: int | None = None,
         min_context_views: int = 0,
         max_context_views: int = 0,
         min_view_dist: int | None = None,
@@ -127,9 +128,7 @@ class ViewSamplerBoundedV2(ViewSampler[ViewSamplerBoundedV2Cfg]):
             min_context_gap = min_context_gap // scale_factor
 
         if not self.cameras_are_circular:
-            max_context_gap = min(
-                num_views - 1, max_context_gap
-            )
+            max_context_gap = min(num_views - 1, max_context_gap)
 
         # Compute the margin from context window to target window based on the current global step
         if self.stage != "test" and self.cfg.target_gap_warm_up_steps > 0:
@@ -144,20 +143,25 @@ class ViewSamplerBoundedV2(ViewSampler[ViewSamplerBoundedV2Cfg]):
         # Pick the gap between the context views.
         if max_context_gap < min_context_gap:
             raise ValueError("Example does not have enough frames!")
-        context_gap = torch.randint(
-            min_context_gap,
-            max_context_gap + 1,
-            size=tuple(),
-            device=device,
-        ).item()
+        context_gap = int(
+            torch.randint(
+                min_context_gap,
+                max_context_gap + 1,
+                size=(),
+                device=device,
+            ).item()
+        )
 
         # Pick the left and right context indices.
-        index_context_left = torch.randint(
-            low=0,
-            high=num_views if self.cameras_are_circular else num_views - context_gap,
-            size=tuple(),
-            device=device,
-        ).item()
+        high = num_views if self.cameras_are_circular else num_views - context_gap
+        index_context_left = int(
+            torch.randint(
+                0,
+                int(high),
+                size=(),
+                device=device,
+            ).item()
+        )
         if self.stage == "test":
             index_context_left = index_context_left * 0
         index_context_right = index_context_left + context_gap
@@ -181,8 +185,8 @@ class ViewSamplerBoundedV2(ViewSampler[ViewSamplerBoundedV2Cfg]):
             # When training or validating (visualizing), pick at random.
             if self.cfg.target_views_replace_sample:
                 index_target = torch.randint(
-                    index_target_left,
-                    index_target_right + 1,
+                    min(index_target_left, index_target_right + 1),
+                    max(index_target_left, index_target_right + 1),
                     size=(self.cfg.num_target_views,),
                     device=device,
                 )
@@ -193,9 +197,8 @@ class ViewSamplerBoundedV2(ViewSampler[ViewSamplerBoundedV2Cfg]):
                     index_target_right + 1,
                     device=device,
                 )
-                indices = torch.randperm(index_target_right + 1 - index_target_left, device=device)[
-                    : self.cfg.num_target_views
-                ]
+                num_candidates = int(abs(index_target_right + 1 - index_target_left))
+                indices = torch.randperm(num_candidates, device=device)[: self.cfg.num_target_views]
                 index_target = index_target_candidates[indices]
 
         # Apply modulo for circular datasets.
@@ -213,25 +216,23 @@ class ViewSamplerBoundedV2(ViewSampler[ViewSamplerBoundedV2Cfg]):
         if total_num_views > 2:
             num_extra_views = total_num_views - 2
             extra_views = []
-            if self.cfg.extra_views_sampling_strategy == 'random':
+            if self.cfg.extra_views_sampling_strategy == "random":
                 while len(set(extra_views)) != num_extra_views:
                     extra_views = torch.randint(
-                        index_context_left + 1,
-                        index_context_right,
+                        min(index_context_left + 1, index_context_right),
+                        max(index_context_left + 1, index_context_right),
                         (num_extra_views,),
                     ).tolist()
-            elif self.cfg.extra_views_sampling_strategy == 'farthest_point':
+            elif self.cfg.extra_views_sampling_strategy == "farthest_point":
                 context_bounded_index = torch.arange(index_context_left, index_context_right + 1)
                 candidate_views_position = extrinsics[context_bounded_index, :3, -1].unsqueeze(0)
-                index_context_local = farthest_point_sample(
-                    candidate_views_position, total_num_views
-                ).squeeze(0)
+                index_context_local = farthest_point_sample(candidate_views_position, total_num_views).squeeze(0)
                 # remap context index back to global scene based index
                 index_context = context_bounded_index[index_context_local]
-                index_context_left = index_context[0].item()
-                index_context_right = index_context[-1].item()
+                index_context_left = int(index_context[0].item())
+                index_context_right = int(index_context[-1].item())
                 extra_views = index_context[1:-1].tolist()
-            elif self.cfg.extra_views_sampling_strategy == 'equal':
+            elif self.cfg.extra_views_sampling_strategy == "equal":
                 pass
 
             # sort the index

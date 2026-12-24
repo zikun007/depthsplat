@@ -1,14 +1,11 @@
 from abc import ABC, abstractmethod
-from typing import Generic, TypeVar
+from typing import Any
 
 from jaxtyping import Float
 from torch import Tensor
 
-T_cfg = TypeVar("T_cfg")
-T_encoder = TypeVar("T_encoder")
 
-
-class EncoderVisualizer(ABC, Generic[T_cfg, T_encoder]):
+class EncoderVisualizer[T_cfg, T_encoder](ABC):
     cfg: T_cfg
     encoder: T_encoder
 
@@ -19,7 +16,7 @@ class EncoderVisualizer(ABC, Generic[T_cfg, T_encoder]):
     @abstractmethod
     def visualize(
         self,
-        context: dict,
+        context: Any,
         global_step: int,
     ) -> dict[str, Float[Tensor, "3 _ _"]]:
         pass

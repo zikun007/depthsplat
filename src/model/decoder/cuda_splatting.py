@@ -1,3 +1,4 @@
+import contextlib
 from math import isqrt
 from typing import Literal
 
@@ -90,10 +91,8 @@ def render_cuda(
     for i in range(b):
         # Set up a tensor for the gradients of the screen-space means.
         mean_gradients = torch.zeros_like(gaussian_means[i], requires_grad=True)
-        try:
+        with contextlib.suppress(Exception):
             mean_gradients.retain_grad()
-        except Exception:
-            pass
 
         settings = GaussianRasterizationSettings(
             image_height=h,
@@ -171,9 +170,7 @@ def render_cuda_orthographic(
         dump["near"] = near
         dump["far"] = far
 
-    projection_matrix = get_projection_matrix(
-        near, far, repeat(fov_x, "-> b", b=b), fov_y
-    )
+    projection_matrix = get_projection_matrix(near, far, repeat(fov_x, "-> b", b=b), fov_y)
     projection_matrix = rearrange(projection_matrix, "b i j -> b j i")
     view_matrix = rearrange(extrinsics.inverse(), "b i j -> b j i")
     full_projection = view_matrix @ projection_matrix
@@ -183,10 +180,8 @@ def render_cuda_orthographic(
     for i in range(b):
         # Set up a tensor for the gradients of the screen-space means.
         mean_gradients = torch.zeros_like(gaussian_means[i], requires_grad=True)
-        try:
+        with contextlib.suppress(Exception):
             mean_gradients.retain_grad()
-        except Exception:
-            pass
 
         settings = GaussianRasterizationSettings(
             image_height=h,
@@ -235,9 +230,7 @@ def render_depth_cuda(
     mode: DepthRenderingMode = "depth",
 ) -> Float[Tensor, "batch height width"]:
     # Specify colors according to Gaussian depths.
-    camera_space_gaussians = einsum(
-        extrinsics.inverse(), homogenize_points(gaussian_means), "b i j, b g j -> b g i"
-    )
+    camera_space_gaussians = einsum(extrinsics.inverse(), homogenize_points(gaussian_means), "b i j, b g j -> b g i")
     fake_color = camera_space_gaussians[..., 2]
 
     if mode == "disparity":

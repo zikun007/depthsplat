@@ -1,0 +1,2332 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DepthSplat 架构设计与算法原理</title>
+<style>
+  :root {
+    --bg: #f6f8fb;
+    --panel: #ffffff;
+    --ink: #17212b;
+    --muted: #5b6b7c;
+    --line: #dfe7ef;
+    --blue: #1d4ed8;
+    --blue-soft: #e8f0ff;
+    --teal: #0f766e;
+    --teal-soft: #e6f6f3;
+    --amber: #9a5b00;
+    --amber-soft: #fff5df;
+    --violet: #6d28d9;
+    --violet-soft: #f1ebff;
+    --rose: #b4234a;
+    --rose-soft: #ffedf2;
+    --code-bg: #eef3f8;
+    --pre-bg: #0f172a;
+    --pre-ink: #e5edf7;
+    --radius: 12px;
+    --shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 8px 24px rgba(16, 24, 40, 0.04);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15.5px;
+    line-height: 1.78;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a { color: var(--blue); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  a:hover { color: var(--teal); }
+
+  .hero {
+    background:
+      radial-gradient(1100px 380px at 8% -10%, rgba(37, 99, 235, 0.18), transparent 60%),
+      radial-gradient(900px 360px at 95% 0%, rgba(15, 118, 110, 0.16), transparent 55%),
+      linear-gradient(180deg, #ffffff 0%, #f2f6fc 100%);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .hero-inner {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 54px 28px 38px;
+  }
+
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--blue);
+    background: var(--blue-soft);
+    border: 1px solid #cfe0ff;
+    border-radius: 999px;
+    padding: 5px 12px;
+  }
+
+  h1 {
+    font-size: clamp(30px, 4.2vw, 46px);
+    line-height: 1.22;
+    letter-spacing: -0.02em;
+    margin: 18px 0 12px;
+    max-width: 980px;
+  }
+
+  .subtitle {
+    max-width: 900px;
+    color: var(--muted);
+    font-size: 17px;
+    margin: 0 0 22px;
+  }
+
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 22px;
+  }
+
+  .badge {
+    background: rgba(255, 255, 255, 0.82);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 13px;
+    color: #334155;
+    box-shadow: 0 1px 1px rgba(15, 23, 42, 0.03);
+  }
+
+  .badge strong { color: var(--ink); }
+
+  .layout {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 30px 28px 70px;
+    display: grid;
+    grid-template-columns: 250px minmax(0, 1fr);
+    gap: 34px;
+    align-items: start;
+  }
+
+  .toc {
+    position: sticky;
+    top: 22px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 18px 16px 14px;
+    box-shadow: var(--shadow);
+    max-height: calc(100vh - 44px);
+    overflow-y: auto;
+  }
+
+  .toc-title {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 10px 6px;
+  }
+
+  .toc ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .toc > ol > li { margin: 2px 0; }
+
+  .toc a {
+    display: block;
+    padding: 5px 8px;
+    border-radius: 7px;
+    color: #334155;
+    text-decoration: none;
+    font-size: 13.5px;
+    line-height: 1.45;
+  }
+
+  .toc a:hover { background: var(--blue-soft); color: var(--blue); }
+
+  .toc .sub {
+    margin: 2px 0 6px 12px;
+    padding-left: 9px;
+    border-left: 1px solid var(--line);
+  }
+
+  .toc .sub a {
+    font-size: 12.5px;
+    color: var(--muted);
+    padding: 3px 7px;
+  }
+
+  .toc .sub a:hover { color: var(--blue); }
+
+  .content { min-width: 0; }
+
+  section {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 30px 32px 28px;
+    margin: 0 0 26px;
+    box-shadow: var(--shadow);
+    scroll-margin-top: 20px;
+  }
+
+  h2 {
+    font-size: 24px;
+    line-height: 1.32;
+    letter-spacing: -0.01em;
+    margin: 0 0 8px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  h2 .num {
+    display: inline-block;
+    min-width: 34px;
+    height: 28px;
+    line-height: 28px;
+    text-align: center;
+    margin-right: 10px;
+    border-radius: 8px;
+    background: var(--blue);
+    color: #fff;
+    font-size: 15px;
+    vertical-align: 2px;
+  }
+
+  h3 {
+    font-size: 18px;
+    line-height: 1.4;
+    margin: 28px 0 10px;
+    color: #0f172a;
+    scroll-margin-top: 20px;
+  }
+
+  h3::before {
+    content: "";
+    display: inline-block;
+    width: 4px;
+    height: 16px;
+    border-radius: 2px;
+    background: var(--teal);
+    margin-right: 9px;
+    vertical-align: -2px;
+  }
+
+  h4 {
+    font-size: 15px;
+    margin: 18px 0 6px;
+    color: #1e293b;
+  }
+
+  p { margin: 9px 0; }
+
+  ul, ol { margin: 8px 0 12px; padding-left: 24px; }
+  li { margin: 5px 0; }
+
+  code {
+    font-family: var(--mono);
+    font-size: 0.88em;
+    background: var(--code-bg);
+    border: 1px solid #dce7f2;
+    border-radius: 5px;
+    padding: 1px 5px;
+    color: #0f3d6e;
+    white-space: break-word;
+  }
+
+  pre {
+    background: var(--pre-bg);
+    color: var(--pre-ink);
+    border-radius: 10px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 12.7px;
+    line-height: 1.65;
+    margin: 12px 0 16px;
+    border: 1px solid #1e293b;
+  }
+
+  pre code {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    color: inherit;
+    font-size: inherit;
+    white-space: pre;
+  }
+
+  .filepath {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 0.82em;
+    background: #f8fafc;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: 0 5px;
+    color: #334155;
+    white-space: break-word;
+  }
+
+  .callout {
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--blue);
+    background: #f8fbff;
+    border-radius: 9px;
+    padding: 12px 15px;
+    margin: 14px 0 16px;
+    font-size: 14.3px;
+  }
+
+  .callout.key { border-left-color: var(--teal); background: #f4fbf9; }
+  .callout.warn { border-left-color: #d97706; background: #fffaf0; }
+  .callout.legacy { border-left-color: #7c3aed; background: #faf7ff; }
+
+  .callout-title {
+    font-weight: 800;
+    font-size: 12.5px;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--blue);
+    margin-bottom: 3px;
+  }
+
+  .callout.key .callout-title { color: var(--teal); }
+  .callout.warn .callout-title { color: var(--amber); }
+  .callout.legacy .callout-title { color: var(--violet); }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0 18px;
+    font-size: 13.6px;
+    line-height: 1.55;
+    display: block;
+    overflow-x: auto;
+    white-space: normal;
+  }
+
+  table thead, table tbody, table tr { width: 100%; }
+
+  th, td {
+    border-bottom: 1px solid var(--line);
+    padding: 8px 10px;
+    text-align: left;
+    vertical-align: top;
+  }
+
+  th {
+    background: #f1f5fa;
+    color: #243447;
+    font-weight: 700;
+    border-top: 1px solid var(--line);
+  }
+
+  tbody tr:nth-child(even) { background: #fbfdff; }
+
+  .formula-card {
+    background: #fbfdff;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 6px 14px 10px;
+    margin: 12px 0 16px;
+    overflow-x: auto;
+  }
+
+  .formula-card .eq-label {
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    margin: 6px 0 0;
+  }
+
+  mjx-container {
+    overflow-x: auto;
+    overflow-y: hidden;
+    max-width: 100%;
+    padding: 2px 0;
+  }
+
+  mjx-container[display="true"] {
+    margin: 10px 0 !important;
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin: 14px 0;
+  }
+
+  .mini-card {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 13px 15px;
+    background: #fff;
+  }
+
+  .mini-card h4 { margin: 0 0 5px; font-size: 14.5px; }
+  .mini-card p { margin: 4px 0; font-size: 13.7px; color: #3b4a5a; }
+
+  /* Pipeline diagram */
+  .pipeline {
+    margin: 16px 0 20px;
+  }
+
+  .stage {
+    border: 1px solid var(--line);
+    background: #fbfdff;
+    border-radius: 11px;
+    padding: 12px 12px 12px;
+  }
+
+  .stage-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 9px;
+  }
+
+  .stage-label {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #fff;
+    background: #334155;
+    border-radius: 6px;
+    padding: 3px 8px;
+  }
+
+  .stage-note {
+    font-size: 12.6px;
+    color: var(--muted);
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .chip {
+    flex: 1 1 150px;
+    min-width: 135px;
+    border: 1px solid #d7e3ef;
+    background: #fff;
+    border-radius: 9px;
+    padding: 9px 10px;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  .chip strong { display: block; font-size: 13.3px; margin-bottom: 2px; }
+  .chip small { display: block; color: var(--muted); font-size: 11.8px; line-height: 1.45; }
+  .chip.blue { border-color: #bdccf6; background: #f6f9ff; }
+  .chip.blue strong { color: var(--blue); }
+  .chip.teal { border-color: #bfe3dd; background: #f5fcfb; }
+  .chip.teal strong { color: var(--teal); }
+  .chip.amber { border-color: #f1d7a8; background: #fffaf2; }
+  .chip.amber strong { color: var(--amber); }
+  .chip.violet { border-color: #d8c8f8; background: #faf7ff; }
+  .chip.violet strong { color: var(--violet); }
+  .chip.rose { border-color: #f2c5d1; background: #fff7f9; }
+  .chip.rose strong { color: var(--rose); }
+
+  .down {
+    text-align: center;
+    color: #8aa0b6;
+    font-size: 20px;
+    line-height: 1;
+    margin: 6px 0;
+  }
+
+  .diagram-caption {
+    font-size: 12.7px;
+    color: var(--muted);
+    margin-top: 8px;
+  }
+
+  .kv {
+    display: grid;
+    grid-template-columns: 145px minmax(0, 1fr);
+    gap: 4px 12px;
+    font-size: 13.5px;
+    margin: 10px 0 14px;
+  }
+
+  .kv dt { color: var(--muted); font-weight: 700; }
+  .kv dd { margin: 0; }
+
+  .pill {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 11.8px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: #eef3f8;
+    border: 1px solid #dbe5f0;
+    color: #334155;
+    white-space: nowrap;
+  }
+
+  .footer {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 0 28px 46px;
+    color: var(--muted);
+    font-size: 12.8px;
+  }
+
+  .footer .box {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+  }
+
+  .footer p { margin: 5px 0; }
+
+  .offline-note {
+    display: block;
+    border: 1px solid #f0c36d;
+    background: #fff8e8;
+    color: #7a4b00;
+    border-radius: 9px;
+    padding: 10px 14px;
+    margin: 14px 0 0;
+    font-size: 13.4px;
+  }
+
+  .offline-note[hidden] { display: none; }
+
+  .math-status-ok {
+    color: var(--teal);
+    font-weight: 700;
+  }
+
+  .toc .top-link { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: 1fr; padding: 20px 16px 50px; }
+    .toc { position: static; max-height: none; }
+    .hero-inner { padding: 38px 18px 28px; }
+    section { padding: 22px 18px 20px; }
+    .grid-2 { grid-template-columns: 1fr; }
+    .kv { grid-template-columns: 1fr; }
+    .footer { padding: 0 16px 34px; }
+  }
+
+  @media print {
+    .toc { display: none; }
+    .layout { grid-template-columns: 1fr; }
+    body { background: #fff; }
+    section { box-shadow: none; break-inside: avoid; }
+  }
+</style>
+
+<script>
+  window.MathJax = {
+    tex: {
+      inlineMath: [['\\(', '\\)']],
+      displayMath: [['\\[', '\\]']],
+      processEscapes: true,
+      tags: 'none'
+    },
+    options: {
+      skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'],
+      ignoreHtmlClass: 'tex2jax_ignore',
+      processHtmlClass: 'tex2jax_process'
+    },
+    chtml: {
+      scale: 1.04,
+      linebreaks: { automatic: true }
+    },
+    startup: {
+      ready: function () {
+        MathJax.startup.defaultReady();
+      }
+    }
+  };
+</script>
+<script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+
+<body>
+<header class="hero">
+  <div class="hero-inner">
+    <span class="eyebrow">DepthSplat · CVPR 2025 · Architecture &amp; Algorithms</span>
+    <h1>DepthSplat 架构设计与算法原理</h1>
+    <p class="subtitle">
+      从多视角有位姿图像到 3D Gaussian Splatting 的 feed-forward 重建，再到新视角渲染与
+      scale-consistent 深度预测。本文所有公式、维度与权重均按当前仓库代码推导，
+      并标注对应的源文件路径；论文与代码不一致之处以代码为准。
+    </p>
+    <div class="badges">
+      <span class="badge"><strong>输入</strong>：N 张图像 + 归一化 K + OpenCV C2W</span>
+      <span class="badge"><strong>输出</strong>：逐像素 Gaussian + 可微 CUDA 渲染</span>
+      <span class="badge"><strong>核心</strong>：单目先验 × 代价体匹配 × 深度 U-Net × GaussianAdapter</span>
+      <span class="badge"><strong>文档入口</strong>：<code>docs/html/index.html</code></span>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="toc" aria-label="目录">
+    <p class="toc-title">目录</p>
+    <ol>
+      <li>
+        <a href="#overview">1. 项目总览与问题定义</a>
+        <div class="sub">
+          <a href="#overview-task">1.1 Feed-forward 2D→3DGS 问题</a>
+          <a href="#overview-modes">1.2 训练 / 推理 / 深度预测</a>
+          <a href="#overview-notation">1.3 记号与张量形状</a>
+        </div>
+      </li>
+      <li>
+        <a href="#arch">2. 系统架构</a>
+        <div class="sub">
+          <a href="#arch-pipeline">2.1 分层数据流</a>
+          <a href="#arch-data">2.2 数据管线与 View Sampler</a>
+          <a href="#arch-encoder">2.3 Encoder 内部结构</a>
+          <a href="#arch-decoder">2.4 Decoder / Loss / Eval</a>
+          <a href="#arch-hydra">2.5 Hydra 配置与实验覆盖</a>
+        </div>
+      </li>
+      <li>
+        <a href="#geometry">3. 相机与几何约定</a>
+        <div class="sub">
+          <a href="#geometry-k">3.1 归一化内参与坐标</a>
+          <a href="#geometry-ray">3.2 射线、投影与 FOV</a>
+          <a href="#geometry-epipolar">3.3 对极几何与射线相交</a>
+        </div>
+      </li>
+      <li>
+        <a href="#modules">4. 核心算法逐模块</a>
+        <div class="sub">
+          <a href="#mod-mono">4.1 单目深度/特征分支</a>
+          <a href="#mod-costvol">4.2 深度候选与代价体</a>
+          <a href="#mod-mvtrans">4.3 多视角 Transformer</a>
+          <a href="#mod-depthunet">4.4 深度 U-Net 与学习上采样</a>
+          <a href="#mod-gaussian">4.5 Gaussian 参数化</a>
+          <a href="#mod-raster">4.6 可微 CUDA Splatting</a>
+        </div>
+      </li>
+      <li>
+        <a href="#training">5. 损失与训练</a>
+        <div class="sub">
+          <a href="#train-loss">5.1 RGB 渲染损失</a>
+          <a href="#train-intermediate">5.2 中间深度监督</a>
+          <a href="#train-optim">5.3 优化器与步数/batch 缩放</a>
+          <a href="#train-config">5.4 训练配置速查</a>
+        </div>
+      </li>
+      <li>
+        <a href="#eval">6. 推理与评测</a>
+        <div class="sub">
+          <a href="#eval-sampler">6.1 评测采样与流程</a>
+          <a href="#eval-metrics">6.2 PSNR / SSIM / LPIPS</a>
+          <a href="#eval-depth">6.3 深度预测与尺度对齐</a>
+          <a href="#eval-runtime">6.4 推理耗时与产物</a>
+        </div>
+      </li>
+      <li>
+        <a href="#index">7. 模块索引表</a>
+        <div class="sub">
+          <a href="#index-table">7.1 源码 / 配置映射</a>
+          <a href="#index-legacy">7.2 未接线配置与代码差异</a>
+        </div>
+      </li>
+      <li><a href="#refs">8. 参考与文档依据</a></li>
+    </ol>
+    <div class="top-link"><a href="#top">↑ 回到顶部</a></div>
+  </nav>
+
+  <main class="content" id="top">
+
+    <!-- ============================================================ -->
+    <section id="overview">
+      <h2><span class="num">1</span>项目总览与问题定义</h2>
+
+      <h3 id="overview-task">1.1 Feed-forward 2D→3DGS 问题</h3>
+      <p>
+        DepthSplat 研究的是<strong>前馈（feed-forward）多视角重建</strong>：给定同一场景的
+        <em>N</em> 张已标定图像 \(\{(I_i, K_i, E_i)\}_{i=1}^{N}\)，其中 \(K_i\in\mathbb{R}^{3\times 3}\)
+        为归一化内参，\(E_i=[R_i\mid t_i]\in SE(3)\) 为 OpenCV 约定下的 camera-to-world 外参，
+        网络一次前向直接输出一组 3D Gaussians \(\mathcal{G}\)；随后用可微 Gaussian splatting
+        光栅化器在任意目标视角 \(E^\star\) 上渲染彩色图像 \(\hat{I}\)。训练只需上下文视角图像与目标视角图像，
+        无需逐场景优化，也无需显式深度真值。
+      </p>
+
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        \mathcal{G} &amp;= f_{\theta}\!\left(\{(I_i, K_i, E_i)\}_{i=1}^{N}\right),
+        \qquad
+        \mathcal{G}=\{\mu_g,\, \Sigma_g,\, o_g,\, \mathbf{c}_g\}_{g=1}^{N}
+        \\
+        \hat{I} &amp;= \mathrm{Rasterize}\!\left(\mathcal{G},\, K^\star,\, E^\star\right),
+        \qquad
+        \mathcal{L}=\mathcal{L}_{\mathrm{MSE}}(\hat{I}, I^\star)
+        +\lambda_{\mathrm{LPIPS}}\mathcal{L}_{\mathrm{LPIPS}}(\hat{I}, I^\star)
+        +\mathcal{L}_{\mathrm{inter}} .
+        \end{aligned}
+        \]
+        <p class="eq-label">主任务：N 视角 → 3DGS → 新视角渲染；端到端以渲染损失反传</p>
+      </div>
+
+      <p>
+        DepthSplat 的核心观点是<strong>深度估计与 Gaussian Splatting 的双向促进</strong>
+        （README.md 概述；“Connecting Gaussian Splatting and Depth”）：
+      </p>
+      <ul>
+        <li>
+          <strong>深度 → Gaussian Splatting</strong>：更准确的深度把逐像素 Gaussian 放到正确位置，
+          显著改善新视角合成；代码中的 \(\mu_g\) 直接由射线方向与预测深度相乘得到
+          （<span class="filepath">src/model/encoder/common/gaussian_adapter.py:89-91</span>）。
+        </li>
+        <li>
+          <strong>Gaussian Splatting → 深度</strong>：深度分支被嵌入可微渲染管线，
+          通过新视角 RGB 渲染损失端到端训练，无需深度标注即可学到可用于多视角的深度；
+          仓库还提供在 GT 深度数据上微调得到的深度预测模型
+          （<span class="filepath">docs/03-model-zoo.md</span> 的 Depth Prediction 一节）。
+        </li>
+      </ul>
+
+      <div class="callout key">
+        <div class="callout-title">CVPR camera-ready 简化架构</div>
+        当前代码实现的是 camera-ready 简化版本（README.md “Updates”）：单目分支使用 Depth Anything V2 / DINOv2 ViT
+        的中间特征，多视角分支使用 UniMatch 风格的<strong>平面扫描代价体 + 匹配 + 多视角 Transformer + 深度 U-Net</strong>，
+        再由 DPT 风格上采样器得到残差深度，最后由 <code>GaussianAdapter</code> 把逐像素深度、scale、rotation、
+        SH、opacity 组装成 Gaussians。与论文早期版本相比，代码中<strong>没有显式的 camera token</strong>、
+        <strong>没有单独的 depth offset 通道</strong>（只有像素级 <code>offset_xy</code>），
+        也没有显式不确定性分支；几何信息通过相对位姿 warp、局部近邻选择和匹配置信度进入网络。
+      </div>
+
+      <h3 id="overview-modes">1.2 训练 / 推理 / 深度预测三种模式</h3>
+      <table>
+        <thead>
+          <tr><th>模式</th><th>入口与配置</th><th>Encoder 输出</th><th>Decoder / 输出</th><th>主要代码路径</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>训练（GS）</strong></td>
+            <td><code>mode=train</code>；<code>+experiment=re10k</code> 或 <code>dl3dv</code></td>
+            <td>Gaussians（若 <code>supervise_intermediate_depth</code> 且 <code>num_scales&gt;1</code>，训练时按批次拼接中间深度对应的 Gaussians）+ 深度</td>
+            <td>渲染所有 target 视角，与 GT 图像计算 MSE + LPIPS + 中间深度渲染损失，反向传播</td>
+            <td><span class="filepath">src/main.py:152-232</span>、<span class="filepath">src/model/model_wrapper.py:156-359</span></td>
+          </tr>
+          <tr>
+            <td><strong>推理 / 新视角合成</strong></td>
+            <td><code>mode=test</code>；加载 <code>checkpointing.pretrained_model</code></td>
+            <td>Gaussians（来自 context 视角）</td>
+            <td>用 target 外参/内参渲染 RGB；可保存图像、视频、depth、PLY；计算 PSNR/SSIM/LPIPS</td>
+            <td><span class="filepath">src/model/model_wrapper.py:361-575</span>、<span class="filepath">src/model/model_wrapper.py:782-900</span></td>
+          </tr>
+          <tr>
+            <td><strong>深度预测</strong></td>
+            <td><code>mode=test</code> + <code>train.forward_depth_only=true</code> + <code>checkpointing.pretrained_depth</code></td>
+            <td>Encoder 返回 <code>{"gaussians", "depths"}</code>（<code>return_depth=true</code>），测试时跳过 decoder</td>
+            <td>保存深度可视化 PNG / <code>.npy</code>（<code>test.save_depth*</code>）</td>
+            <td><span class="filepath">scripts/inference_depth.sh</span>、<span class="filepath">src/model/model_wrapper.py:380-406, 476-526</span></td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        另有 <code>model.encoder.train_depth_only=true</code>：在 <code>EncoderDepthSplat.__init__</code> 中直接 return，
+        不构建特征上采样器与 Gaussian 分支；前向只返回去重后的深度张量
+        （<span class="filepath">src/model/encoder/encoder_depthsplat.py:85-86, 178-207</span>）。
+        当前仓库的 loss 注册表只包含 MSE 与 LPIPS（<span class="filepath">src/loss/__init__.py</span>），
+        因此训练脚本与检查点均围绕 Gaussian 渲染路径；深度模型的 GT 深度微调流程在
+        <span class="filepath">docs/03-model-zoo.md</span> 中说明，推理通过 <code>forward_depth_only</code> 使用。
+      </p>
+
+      <h3 id="overview-notation">1.3 记号与张量形状</h3>
+      <dl class="kv">
+        <dt>\(B,V,T\)</dt><dd>batch 大小、context 视角数、target 视角数</dd>
+        <dt>\(H,W\)</dt><dd>训练/推理图像尺寸（如 re10k 实验 256×256，dl3dv 270×480，高分辨率推理 512×960）</dd>
+        <dt>\(D_0\)</dt><dd>深度候选数，默认 <code>num_depth_candidates=128</code></dd>
+        <dt>\(U\)</dt><dd>下采样/上采样因子 <code>upsample_factor</code>，默认 4；特征图分辨率约为 \(H/U\times W/U\)</dd>
+        <dt>\(\rho\)</dt><dd><strong>逆深度</strong>，代码中候选空间与 U-Net 直接回归的是 \(\rho=1/z\)，最后再取倒数得到实际深度 \(z\)</dd>
+        <dt>\(S_{\mathrm{sh}}\)</dt><dd>球谐系数个数，\(S_{\mathrm{sh}}=(d_{\mathrm{sh}}+1)^2\)，默认 <code>sh_degree=2</code> 时为 9</dd>
+        <dt>\(E_i\)</dt><dd>4×4 camera-to-world 外参矩阵 \(E_i=\begin{bmatrix}R_i &amp; t_i\\ 0 &amp; 1\end{bmatrix}\)</dd>
+        <dt>\(K_i\)</dt><dd>3×3 归一化内参（第 1 行除以 \(W\)，第 2 行除以 \(H\)）</dd>
+        <dt>\((u,v)\)</dt><dd>归一化像素坐标 \((0,1)^2\)，像素中心为 \(((x+0.5)/W,(y+0.5)/H)\)</dd>
+      </dl>
+      <p class="diagram-caption">
+        说明：下文中 <code>depth_preds[-1]</code> 是<strong>实际深度</strong> \(z\)；
+        <code>MultiViewUniMatch</code> 循环内部的 <code>depth</code> 变量在倒数第二步之前都是<strong>逆深度</strong> \(\rho\)，
+        在函数末尾才统一取倒数（<span class="filepath">src/model/encoder/unimatch/mv_unimatch.py:567-572</span>）。
+      </p>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="arch">
+      <h2><span class="num">2</span>系统架构</h2>
+
+      <h3 id="arch-pipeline">2.1 分层数据流</h3>
+      <div class="pipeline">
+        <div class="stage">
+          <div class="stage-head">
+            <span class="stage-label">Data</span>
+            <span class="stage-note">re10k / dl3dv 预处理好场景块 + view sampler 采样 context / target 视角 + shims</span>
+          </div>
+          <div class="chips">
+            <div class="chip blue"><strong>DatasetRE10k / DatasetDL3DV</strong><small>读取 .torch chunk；图像、归一化 K、OpenCV C2W；flip 增强与中心裁剪</small></div>
+            <div class="chip blue"><strong>ViewSampler</strong><small>bounded / boundedv2 / evaluation；warm-up 调度视角间隔；输出 context/target 索引</small></div>
+            <div class="chip blue"><strong>DataModule + Shims</strong><small>augmentation / crop / patch shim；保证 H,W 可被 patch 整除并同步缩放 K</small></div>
+          </div>
+        </div>
+        <div class="down">↓</div>
+        <div class="stage">
+          <div class="stage-head">
+            <span class="stage-label">Encoder · 深度预测</span>
+            <span class="stage-note">MultiViewUniMatch：单目先验 + 多视角匹配 + 代价体 + 深度 U-Net + DPT 残差上采样</span>
+          </div>
+          <div class="chips">
+            <div class="chip teal"><strong>单目分支</strong><small>DINOv2 ViT14（Depth Anything V2 权重）取 4 层中间特征；DPTHead 投影到 /8 或 /4</small></div>
+            <div class="chip teal"><strong>CNN 特征金字塔</strong><small>CNNEncoder 输出 /2,/4,/8（或 /2,/2,/4）三层特征，64/96/128 通道</small></div>
+            <div class="chip teal"><strong>MV Transformer</strong><small>MultiViewFeatureTransformer，6 层 Swin 窗口自注意 + 跨视角交叉注意</small></div>
+            <div class="chip teal"><strong>代价体 + 匹配</strong><small>逆深度候选；按相对位姿 warp 其他视角特征；内积平均得到 cost volume</small></div>
+            <div class="chip teal"><strong>深度 U-Net</strong><small>concat(cost, cnn, mv, mono) → UNet（跨视角 self-attention）→ softmax 权重</small></div>
+            <div class="chip teal"><strong>期望逆深度 + DPT 上采样</strong><small>softmax × 候选求和 → 双线性上采样 + 零初始化 DPT 残差 → clamp → 取倒数得 z</small></div>
+          </div>
+        </div>
+        <div class="down">↓</div>
+        <div class="stage">
+          <div class="stage-head">
+            <span class="stage-label">Encoder · Gaussian 分支</span>
+            <span class="stage-note">EncoderDepthSplat（非 train_depth_only 时）</span>
+          </div>
+          <div class="chips">
+            <div class="chip violet"><strong>特征上采样器</strong><small>独立 DPTHead(return_feature=True)：融合 4 层单目特征 + CNN 各尺度 + MV 特征 → 全分辨率特征（vits 64 通道）</small></div>
+            <div class="chip violet"><strong>匹配置信度</strong><small>取最终 softmax 概率在候选维的最大值，最近邻上采样到全分辨率</small></div>
+            <div class="chip violet"><strong>Gaussian Regressor / Head</strong><small>concat(img, depth, match_prob, feat) → Conv → concat(img, feat, out, match_prob) → 37 维/像素</small></div>
+            <div class="chip violet"><strong>GaussianAdapter</strong><small>opacity sigmoid；xy 亚像素偏移；scale softplus+clamp；四元数归一化；SH mask + RGB2SH；组装均值与世界协方差</small></div>
+          </div>
+        </div>
+        <div class="down">↓</div>
+        <div class="stage">
+          <div class="stage-head">
+            <span class="stage-label">Decoder · 渲染</span>
+            <span class="stage-note">DecoderSplattingCUDA</span>
+          </div>
+          <div class="chips">
+            <div class="chip rose"><strong>Gaussians</strong><small>[B, N_g, 3] 均值；[B, N_g, 3, 3] 世界协方差；[B, N_g, 3, 9] SH；[B, N_g] opacity</small></div>
+            <div class="chip rose"><strong>Scale-invariant 预处理</strong><small>κ=1/near，同步缩放相机平移、Gaussian 均值与协方差，稳定数值范围</small></div>
+            <div class="chip rose"><strong>CUDA Rasterizer</strong><small>get_fov → 投影矩阵 + view matrix；外部 diff_gaussian_rasterization；SH 求色、2D 协方差、alpha 合成</small></div>
+            <div class="chip rose"><strong>输出</strong><small>渲染 RGB [B,V,3,H,W]；可选 depth/disparity/log 深度渲染</small></div>
+          </div>
+        </div>
+        <div class="down">↓</div>
+        <div class="stage">
+          <div class="stage-head">
+            <span class="stage-label">Loss · Eval</span>
+            <span class="stage-note">ModelWrapper + metrics.py</span>
+          </div>
+          <div class="chips">
+            <div class="chip amber"><strong>LossMse</strong><small>weight 1.0；对 RGB 误差平方求均值；可开启 L1、过滤大误差或 valid mask</small></div>
+            <div class="chip amber"><strong>LossLpips</strong><small>weight 0.05；VGG LPIPS，normalize=True；可设置 apply_after_step</small></div>
+            <div class="chip amber"><strong>中间深度渲染损失</strong><small>λ=0.9 按距最终预测距离衰减；共享 Gaussian 参数，仅深度不同</small></div>
+            <div class="chip amber"><strong>Metrics</strong><small>PSNR（clipped [0,1]）、SSIM（skimage gaussian window）、LPIPS（VGG）</small></div>
+          </div>
+        </div>
+        <p class="diagram-caption">图 1：DepthSplat 分层架构。颜色区分数据（蓝）、深度预测分支（青）、Gaussian 分支（紫）、渲染（红）、损失与评测（橙）。</p>
+      </div>
+
+      <h3 id="arch-data">2.2 数据管线与 View Sampler</h3>
+      <ul>
+        <li>
+          <strong>数据集</strong>：<code>DatasetRE10k</code> 与 <code>DatasetDL3DV</code> 都是 <code>IterableDataset</code>，
+          从预处理好的 chunk 读取图像、18 维相机参数并转换为归一化 K 与 OpenCV C2W
+          （<span class="filepath">src/dataset/dataset_re10k.py:198-219</span>、
+          <span class="filepath">src/dataset/dataset_dl3dv.py:312-334</span>）。
+          chunk 内的相机位姿写为 world-to-camera，代码取逆得到 C2W。
+        </li>
+        <li>
+          <strong>View sampler</strong>：<code>get_view_sampler</code> 根据 <code>dataset.view_sampler.name</code>
+          构造（<span class="filepath">src/dataset/__init__.py</span>、<span class="filepath">src/dataset/view_sampler/</span>）。
+          训练时：
+          <code>bounded</code> / <code>boundedv2</code> 在一条相机轨迹上先选 context 视角间隔，再选 target 视角
+          （<span class="filepath">src/dataset/view_sampler/view_sampler_bounded_v2.py:89-180</span>）。
+          例如 re10k 的 <code>bounded_re10k</code> 配置覆盖为 <code>num_target_views: 4</code>，
+          <code>min/max_distance_between_context_views: 45/135</code>，并用 <code>warm_up_steps: 30000</code>
+          从 25–45 逐步放宽；dl3dv 的 <code>boundedv2_360</code> 为 4 context / 4 target，
+          context gap 在 20–50 之间、前 10000 步由 15–30 渐进，并支持 <code>farthest_point</code> 额外视角策略。
+          评测时 <code>evaluation</code> sampler 直接读 JSON 索引文件中的 context/target 索引
+          （<span class="filepath">src/dataset/view_sampler/view_sampler_evaluation.py:44-60</span>）。
+        </li>
+        <li>
+          <strong>Shims</strong>：
+          <code>apply_augmentation_shim</code> 以 50% 概率做水平翻转，同时用
+          \(F=\mathrm{diag}(-1,1,1)\) 把外参变换为 \(F E F\)（<span class="filepath">src/dataset/shims/augmentation_shim.py</span>）；
+          <code>apply_crop_shim</code> 按目标 <code>image_shape</code> 中心裁剪/缩放并更新 K
+          （<span class="filepath">src/dataset/shims/crop_shim.py</span>）；
+          <code>EncoderDepthSplat.get_data_shim</code> 额外把图像裁到
+          <code>shim_patch_size * downscale_factor</code> 的整数倍并相应修正 \(f_x,f_y\)
+          （<span class="filepath">src/model/encoder/encoder_depthsplat.py:379-389</span>、
+          <span class="filepath">src/dataset/shims/patch_shim.py:4-27</span>）。
+        </li>
+        <li>
+          <strong>Batch 张量</strong>：
+          <code>context["image"]</code> 形状 <code>[B,V,3,H,W]</code>，
+          <code>context["extrinsics"]</code> <code>[B,V,4,4]</code>，
+          <code>context["intrinsics"]</code> <code>[B,V,3,3]</code>，
+          <code>near/far</code> <code>[B,V]</code>；
+          target 同理，目标视角数为 <code>T</code>（训练时 re10k 4，dl3dv 4；评测由 index 决定）。
+        </li>
+      </ul>
+
+      <h3 id="arch-encoder">2.3 Encoder 内部结构</h3>
+      <p>
+        <code>EncoderDepthSplat</code>（<span class="filepath">src/model/encoder/encoder_depthsplat.py:69-138</span>）
+        持有以下子模块：
+      </p>
+      <ol>
+        <li>
+          <code>depth_predictor = MultiViewUniMatch(...)</code>：完整的多视角深度网络，返回
+          <code>depth_preds</code>（各尺度逆深度预测经反变换后的实际深度）、<code>match_probs</code>、
+          <code>features_mono_intermediate</code>、<code>features_cnn_all_scales</code>、<code>features_mv</code>
+          （<span class="filepath">src/model/encoder/unimatch/mv_unimatch.py:227-577</span>）。
+        </li>
+        <li>
+          <code>feature_upsampler = DPTHead(... return_feature=True ...)</code>：把单目 4 层中间特征、
+          各尺度 CNN 特征与 MV 特征融合成<strong>全分辨率特征图</strong>
+          （vits/vitb/vitl 对应 64/96/128 通道；<span class="filepath">src/model/encoder/unimatch/dpt_head.py:446-571</span>）。
+        </li>
+        <li>
+          <code>gaussian_regressor</code>：输入
+          \(\mathrm{concat}(I,\ z,\ c_{\mathrm{match}},\ F)\)，通道数 \(3+1+1+C_F\)（默认 vits \(C_F=64\)，即 69），
+          \(3\times3\) Conv → GELU → \(3\times3\) Conv，输出 64 通道
+          （<span class="filepath">src/model/encoder/encoder_depthsplat.py:101-116</span>）。
+        </li>
+        <li>
+          <code>gaussian_head</code>：输入
+          \(\mathrm{concat}(\text{regressor\_out},\, I,\, F,\, c_{\mathrm{match}})\)，通道数
+          \(C_{\mathrm{reg}}+C_F+3+1\)（默认 \(64+64+3+1=132\)），两层卷积输出
+          <code>d_in + 2 + 1 = 37</code> 通道/像素
+          （<span class="filepath">src/model/encoder/encoder_depthsplat.py:118-138</span>）。
+          其中 <code>d_in = 7 + 3 * d_sh</code>，\(d_{\mathrm{sh}}=(2+1)^2=9\)，故 \(d_{in}=34\)，加 1 个 opacity 与 2 个 xy offset 共 37。
+        </li>
+        <li>
+          <code>gaussian_adapter = GaussianAdapter(cfg.gaussian_adapter)</code>：把逐像素原始预测转换为世界空间 Gaussians
+          （<span class="filepath">src/model/encoder/common/gaussian_adapter.py:49-102</span>）。
+        </li>
+      </ol>
+      <p>
+        默认配置（<span class="filepath">config/model/encoder/depthsplat.yaml</span>）：
+        <code>num_depth_candidates=128</code>、<code>num_scales=1</code>、<code>upsample_factor=4</code>、
+        <code>lowest_feature_resolution=4</code>、<code>monodepth_vit_type=vits</code>、
+        <code>gaussian_scale_min=1e-10</code>、<code>gaussian_scale_max=3.</code>、<code>sh_degree=2</code>、
+        <code>num_surfaces=1</code>、<code>gaussians_per_pixel=1</code>、<code>init_sh_input_img=true</code>、
+        <code>local_mv_match=2</code>、<code>supervise_intermediate_depth=true</code>、<code>return_depth=true</code>。
+        高分辨率视频配置会把 <code>gaussian_scale_max</code> 降到 0.1，并把 <code>num_scales</code> 设为 2
+        （见 README.md 的渲染视频命令）。
+      </p>
+      <div class="callout">
+        <div class="callout-title">Gaussian 数量与批次展开</div>
+        每张 context 图像每个像素产生 1 个 Gaussian（<code>num_surfaces=1</code> 且每像素 1 个），
+        因此单批次 Gaussian 数为 \(B\cdot V\cdot H\cdot W\)（<span class="filepath">src/model/encoder/encoder_depthsplat.py:346-363</span>）。
+        若训练时拼接了 \(m\) 个中间深度预测，则 batch 维变为 \(B(m+1)\)，每个深度对应同一组共享高斯参数但不同均值。
+        Decoder 会把同一批 Gaussians 对每个 target 视角重复，逐视角调用光栅化器。
+      </div>
+
+      <h3 id="arch-decoder">2.4 Decoder / Loss / Eval</h3>
+      <ul>
+        <li>
+          <strong>Decoder</strong>：<code>DecoderSplattingCUDA</code> 接收 <code>Gaussians</code>、目标外参/内参、
+          <code>near/far</code> 与 <code>image_shape</code>；把 (<code>B,V</code>) 展平后调用
+          <code>render_cuda</code>，再还原为 <code>[B,V,3,H,W]</code>
+          （<span class="filepath">src/model/decoder/decoder_splatting_cuda.py:35-67</span>）。
+          可选 <code>render_depth</code> 使用 <code>render_depth_cuda</code>
+          （<span class="filepath">src/model/decoder/decoder_splatting_cuda.py:69-91</span>）。
+        </li>
+        <li>
+          <strong>Loss</strong>：<code>get_losses</code> 根据配置构造 <code>LossMse</code> 与 <code>LossLpips</code>
+          （<span class="filepath">src/loss/__init__.py</span>）。训练步中 final 输出单独计算一次总损失，
+          中间深度对应的渲染输出按权重递归累加（详见第 5 节）。
+        </li>
+        <li>
+          <strong>Eval</strong>：<code>test_step</code> 用 target 视角渲染并保存/计分；
+          <code>run_full_test_sets_eval</code> 在每个验证周期读取完整评测 index，分别计算 RGB 指标与
+          encoder/decoder 运行时间（<span class="filepath">src/model/model_wrapper.py:551-575, 782-900</span>）。
+          指标实现位于 <span class="filepath">src/evaluation/metrics.py</span>。
+        </li>
+      </ul>
+
+      <h3 id="arch-hydra">2.5 Hydra 配置与实验覆盖</h3>
+      <p>
+        <code>src/main.py</code> 通过 Hydra 组装 <span class="filepath">config/main.yaml</span>：
+      </p>
+      <pre><code>defaults:
+  - dataset: re10k
+  - optional dataset/view_sampler_dataset_specific_config: ${dataset/view_sampler}_${dataset}
+  - model/encoder: depthsplat
+  - model/decoder: splatting_cuda
+  - loss: [mse]
+
+mode: train
+optimizer: {lr: 2.e-4, lr_monodepth: 2.e-6, warm_up_steps: 2000, weight_decay: 0.01}
+train: {intermediate_loss_weight: 0.9, l1_loss: false, ...}
+trainer: {gradient_clip_val: 0.5, max_steps: -1, ...}</code></pre>
+      <p>
+        实验文件放在 <span class="filepath">config/experiment/re10k.yaml</span> 与
+        <span class="filepath">config/experiment/dl3dv.yaml</span>，通过命令行
+        <code>+experiment=re10k</code> 或 <code>+experiment=dl3dv</code> 添加并覆盖：
+      </p>
+      <table>
+        <thead><tr><th>配置项</th><th>re10k 实验</th><th>dl3dv 实验</th><th>作用</th></tr></thead>
+        <tbody>
+          <tr><td><code>loss</code></td><td><code>[mse, lpips]</code>，LPIPS weight 0.05，apply_after_step 0</td><td>同左</td><td>RGB 损失组合</td></tr>
+          <tr><td><code>data_loader.train.batch_size</code></td><td>14</td><td>1</td><td>每 GPU batch（单场景多视角）</td></tr>
+          <tr><td><code>trainer.max_steps</code></td><td>300001</td><td>300001</td><td>总训练步数</td></tr>
+          <tr><td><code>dataset.image_shape</code></td><td>256×256</td><td>270×480</td><td>裁剪后的训练分辨率</td></tr>
+          <tr><td><code>dataset.near / far</code></td><td>0.5 / 100</td><td>0.5 / 200</td><td>深度范围，决定逆深度候选区间</td></tr>
+          <tr><td><code>view_sampler</code></td><td>默认 <code>bounded</code>，dataset-specific 覆盖 target 数等</td><td><code>boundedv2_360</code></td><td>训练视角采样策略</td></tr>
+          <tr><td><code>model.encoder.shim_patch_size</code></td><td>4（默认）</td><td>16</td><td>裁剪到 patch 整数倍；DL3DV 用更大 patch</td></tr>
+          <tr><td><code>encoder.num_scales 等</code></td><td>脚本训练/视频常设为 2（base/large）</td><td>同左</td><td>多尺度代价体与中间深度监督</td></tr>
+        </tbody>
+      </table>
+      <p>
+        检查点加载由 <code>checkpointing.*</code> 控制
+        （<span class="filepath">src/main.py:179-263</span>）：
+        <code>pretrained_monodepth</code> 载入 <code>encoder.depth_predictor</code>（通常为 Depth Anything V2 权重，strict=False）；
+        <code>pretrained_mvdepth</code> 以 <code>strict=False</code> 载入 depth predictor（UniMatch 初始化，如
+        <code>gmflow-scale1-things-*.pth</code>）；
+        <code>pretrained_depth</code> 以 <code>strict=True</code> 只加载 <code>depth_predictor</code>（深度预测模型）；
+        <code>pretrained_model</code> 加载完整 <code>ModelWrapper</code>。
+      </p>
+      <div class="callout warn">
+        <div class="callout-title">配置读取范围提醒</div>
+        <code>EncoderDepthSplatCfg</code> 声明了不少历史字段（如 <code>d_feature</code>、<code>costvolume_unet_*</code>、
+        <code>depth_unet_feat_dim</code>、<code>unimatch_weights_path</code>、<code>large_gaussian_head</code> 等），
+        但当前 <code>MultiViewUniMatch</code> 只显式接收
+        <code>num_scales / upsample_factor / lowest_feature_resolution / vit_type / unet_channels / grid_sample_disable_cudnn</code>，
+        其余使用构造函数默认值（例如深度候选数固定默认 128、U-Net attention resolution 默认 [4]）。
+        修改配置前请核对 7.2 节的“未接线”列表。
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="geometry">
+      <h2><span class="num">3</span>相机与几何约定</h2>
+
+      <h3 id="geometry-k">3.1 归一化内参与坐标</h3>
+      <p>
+        README.md 的 “Camera Conventions” 与 <span class="filepath">src/dataset/dataset_re10k.py:207-219</span>
+        明确：内参矩阵是<strong>归一化</strong>的，第一行除以图像宽度 \(W\)，第二行除以图像高度 \(H\)；
+        外参为 OpenCV 约定的 <strong>camera-to-world</strong> 变换（+X 向右，+Y 向下，+Z 指向屏幕内）。
+        设原始像素内参为 \((f_x^{\mathrm{px}},f_y^{\mathrm{px}},c_x^{\mathrm{px}},c_y^{\mathrm{px}})\)，则：
+      </p>
+      <div class="formula-card">
+        \[
+        K=\begin{bmatrix}
+        f_x &amp; 0 &amp; c_x\\
+        0 &amp; f_y &amp; c_y\\
+        0 &amp; 0 &amp; 1
+        \end{bmatrix}
+        =
+        \begin{bmatrix}
+        f_x^{\mathrm{px}}/W &amp; 0 &amp; c_x^{\mathrm{px}}/W\\
+        0 &amp; f_y^{\mathrm{px}}/H &amp; c_y^{\mathrm{px}}/H\\
+        0 &amp; 0 &amp; 1
+        \end{bmatrix}.
+        \]
+        <p class="eq-label">归一化内参约定：投影输出 \((u,v)\in(0,1)^2\)，坐标轴与像素索引对应</p>
+      </div>
+      <p>
+        像素中心坐标由 <code>sample_image_grid((h,w))</code> 生成
+        （<span class="filepath">src/geometry/projection.py:117-137</span>）：
+        \(h,w\) 的整数索引先 mkgrid 得到 \((i,j)\)，浮点坐标为
+        \(((j+0.5)/w,\,(i+0.5)/h)\)，即按 \((x,y)\) 顺序返回。
+        这与 OpenCV 图像坐标系一致（\(x\) 向右、\(y\) 向下）。
+      </p>
+
+      <h3 id="geometry-ray">3.2 射线、投影与 FOV</h3>
+      <p>
+        世界空间射线由 <code>get_world_rays</code> 计算
+        （<span class="filepath">src/geometry/projection.py:74-114</span>）：
+        <code>unproject</code> 先用 \(K^{-1}\) 把齐次像素坐标映射到相机空间，再除以第三个分量对方向做归一化，
+        使相机空间方向的 \(z\) 分量为 1；随后只保留旋转、以向量方式变换到世界坐标，起点取外参平移。
+      </p>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        \tilde{\mathbf{p}} &amp;= K^{-1}\begin{bmatrix}u\\v\\1\end{bmatrix}
+        =\begin{bmatrix}(u-c_x)/f_x \\ (v-c_y)/f_y \\ 1\end{bmatrix},
+        \qquad
+        \mathbf{d}_{\mathrm{cam}}=\frac{\tilde{\mathbf{p}}}{\tilde{\mathbf{p}}_z}
+        =\begin{bmatrix}(u-c_x)/f_x \\ (v-c_y)/f_y \\ 1\end{bmatrix},
+        \\
+        \mathbf{d}_{\mathrm{world}} &amp;= R_{c2w}\,\mathbf{d}_{\mathrm{cam}},
+        \qquad
+        \mathbf{o}_{\mathrm{world}} = \mathbf{t}_{c2w},
+        \qquad
+        \mathbf{p}(z)=\mathbf{o}_{\mathrm{world}}+z\,\mathbf{d}_{\mathrm{world}} .
+        \end{aligned}
+        \]
+        <p class="eq-label">
+          射线方向定义（projection.py:74-114）。归一化使相机空间 \(Z\) 分量为 1，
+          因此沿射线的参数 \(z\) 恰好等于相机坐标深度 \(Z_{\mathrm{cam}}\)，与深度预测分支的定义一致。
+        </p>
+      </div>
+      <p>
+        投影是上述过程的逆过程（<span class="filepath">src/geometry/projection.py:47-71</span>）：
+        点先齐次化，经 world-to-camera（外参的逆）变换到相机空间，除以 \(z+\epsilon\) 后乘 \(K\)，取前两维；
+        若相机空间 \(z\ge 0\) 则标记在相机前方。代码中 <code>in_front_of_camera = points[..., -1] >= 0</code>。
+      </p>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        \mathbf{p}_{\mathrm{cam}} &amp;= R_{w2c}\,(\mathbf{p}-\mathbf{t}_{w2c}),
+        \qquad
+        \begin{bmatrix}u'\\v'\\w'\end{bmatrix}
+        = K\begin{bmatrix}p_{\mathrm{cam},x}/p_{\mathrm{cam},z}\\p_{\mathrm{cam},y}/p_{\mathrm{cam},z}\\1\end{bmatrix},
+        \\
+        \pi(\mathbf{p}) &amp;= (u',v'),
+        \qquad
+        \mathrm{in\_front}(\mathbf{p})=\mathbb{1}\!\left[p_{\mathrm{cam},z}\ge 0\right].
+        \end{aligned}
+        \]
+        <p class="eq-label">相机空间投影（projection.py:47-71）</p>
+      </div>
+      <p>
+        视场角由 <code>get_fov</code> 计算（<span class="filepath">src/geometry/projection.py:233-247</span>）：
+        取归一化图像平面边界中点对应的四条射线，直接对 \(K^{-1}\) 得到的向量归一化后求夹角：
+      </p>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        \mathbf{v}_l &amp;=\frac{K^{-1}[0,\,0.5,\,1]^\top}{\lVert K^{-1}[0,\,0.5,\,1]^\top\rVert},
+        \quad
+        \mathbf{v}_r=\frac{K^{-1}[1,\,0.5,\,1]^\top}{\lVert K^{-1}[1,\,0.5,\,1]^\top\rVert},
+        \quad
+        \mathrm{fov}_x=\arccos(\mathbf{v}_l\cdot \mathbf{v}_r),
+        \\
+        \mathbf{v}_t &amp;=\frac{K^{-1}[0.5,\,0,\,1]^\top}{\lVert\cdot\rVert},
+        \quad
+        \mathbf{v}_b=\frac{K^{-1}[0.5,\,1,\,1]^\top}{\lVert\cdot\rVert},
+        \quad
+        \mathrm{fov}_y=\arccos(\mathbf{v}_t\cdot \mathbf{v}_b).
+        \end{aligned}
+        \]
+        <p class="eq-label">FOV 计算（projection.py:233-247）；CUDA 光栅化器用 tan(fov/2) 构造投影矩阵</p>
+      </div>
+
+      <h3 id="geometry-epipolar">3.3 对极几何与射线相交</h3>
+      <p>
+        仓库的 <span class="filepath">src/geometry/epipolar_lines.py</span> 提供射线投影、线段投影、
+        对极线与最小二乘射线相交等工具；但在 DepthSplat 的 encoder 中，
+        跨视角匹配是通过<strong>平面扫描式 feature warp</strong>（第 4.2 节）实现的，而不是显式沿对极线采样。
+        对极工具主要用于<strong>评测索引生成</strong>：<code>EvaluationIndexGenerator</code> 用
+        <code>project_rays</code> 计算两个视角互相投影后的图像重叠率，以筛选满足
+        <code>min_overlap &lt;= overlap &lt;= max_overlap</code> 的 context/target 对
+        （<span class="filepath">src/evaluation/evaluation_index_generator.py:54-100</span>）。
+      </p>
+      <p>
+        射线相交 <code>intersect_rays</code> 求两条射线的最近点，等价于最小化点到两条射线的距离平方和
+        （<span class="filepath">src/geometry/projection.py:176-230</span>）：
+      </p>
+      <div class="formula-card">
+        \[
+        \min_{\mathbf{p}}\sum_{r\in\{x,y\}}\left\lVert(\mathbf{I}-\mathbf{d}_r\mathbf{d}_r^\top)(\mathbf{p}-\mathbf{o}_r)\right\rVert^2
+        \;\Longrightarrow\;
+        \left[\sum_{r}\left(\mathbf{d}_r\mathbf{d}_r^\top-\mathbf{I}\right)\right]\mathbf{p}
+        =\sum_{r}\left(\mathbf{d}_r\mathbf{d}_r^\top-\mathbf{I}\right)\mathbf{o}_r .
+        \]
+        <p class="eq-label">
+          projection.py:213-225：代码构造 \(n_i n_i^\top-\mathbf{I}\) 求和后用 <code>torch.linalg.lstsq</code> 求解；
+          若两射线近乎平行（\(\mathbf{d}_x\cdot\mathbf{d}_y&gt;1-\epsilon\)）则返回无穷大。
+        </p>
+      </div>
+      <p>
+        <code>lift_to_3d</code> 与 <code>get_depth</code> 基于该相交结果返回 3D 点和到射线起点的距离
+        （<span class="filepath">src/geometry/epipolar_lines.py:264-292</span>）；它们用于几何可视化/索引生成，
+        不参与当前 encoder 的前向梯度图。
+      </p>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="modules">
+      <h2><span class="num">4</span>核心算法逐模块</h2>
+
+      <h3 id="mod-mono">4.1 单目深度 / 特征分支</h3>
+      <p>
+        单目先验来自 <code>MultiViewUniMatch.pretrained</code>：
+        <code>torch.hub.load("facebookresearch/dinov2", "dinov2_vits14"/"vitb14"/"vitl14")</code>
+        （<span class="filepath">src/model/encoder/unimatch/mv_unimatch.py:79-85</span>）。
+        代码中并没有单独写 Depth Anything V2 的网络类，而是：
+      </p>
+      <ul>
+        <li>
+          用 DINOv2 ViT14 主干编码每张图像（展平 batch 维 <code>BV</code>），
+          在 <span class="filepath">src/model/encoder/unimatch/mv_unimatch.py:304-340</span> 中取中间层：
+          <code>vits/vitb: [2,5,8,11]</code>，<code>vitl: [4,11,17,23]</code>，
+          每个 token 特征 reshape 为 \(\frac{H'}{14}\times\frac{W'}{14}\) 特征图，
+          再双线性插值到 \(\frac{H}{8}\times\frac{W}{8}\)；
+          输入先缩放到 \(H'=\lfloor H/14\rfloor\cdot 14\)、\(W'=\lfloor W/14\rfloor\cdot 14\)。
+        </li>
+        <li>
+          训练前通过 <code>checkpointing.pretrained_monodepth</code> 把 Depth Anything V2 权重载入
+          <code>encoder.depth_predictor</code>（<span class="filepath">src/main.py:182-195</span>），
+          从而让 DINOv2 主干携带 Depth Anything V2 的深度先验。
+        </li>
+        <li>
+          若 <code>lowest_feature_resolution == 4</code>，把最后一层单目特征再 ×2 上采样到 \(1/4\) 分辨率
+          （<span class="filepath">src/model/encoder/unimatch/mv_unimatch.py:342-348</span>）。
+          多尺度时 <code>ViTFeaturePyramid</code> 生成低→高的特征金字塔
+          （<span class="filepath">src/model/encoder/unimatch/vit_fpn.py</span>）。
+        </li>
+      </ul>
+      <p>
+        <code>DPTHead</code>（<span class="filepath">src/model/encoder/unimatch/dpt_head.py</span>）是 DPT 风格的特征融合头：
+        先把 4 层特征分别用 \(1\times1\) 卷积投影，再用转置卷积/恒等/卷积对齐到
+        \(1/2,1/4,1/8,1/16\) 四个尺度（<span class="filepath">src/model/encoder/unimatch/dpt_head.py:352-390</span>）；
+        随后在各层与 CNN 特征、MV 特征（可选深度图）做通道拼接与 \(1\times1\) 投影，再经 RefineNet 式融合块逐级上采样：
+        \(1/16\to 1/8\to 1/4\to 1/2\to 1\)（<span class="filepath">src/model/encoder/unimatch/dpt_head.py:446-571</span>）。
+      </p>
+      <ul>
+        <li>
+          深度分支中的 <code>DPTHead(return_feature=False)</code> 接收低分辨率逆深度图作为额外条件，
+          输出<strong>逆深度残差</strong>；最终输出卷积初始化为零（<span class="filepath">src/model/encoder/unimatch/dpt_head.py:419-444</span>），
+          使训练开始时模型退化为“双线性上采样 + 匹配深度”。
+        </li>
+        <li>
+          Gaussian 分支的 <code>DPTHead(return_feature=True)</code> 不做深度回归，输出通道为
+          <code>features</code>（vits 64 / vitb 96 / vitl 128）的全分辨率特征图
+          （<span class="filepath">src/model/encoder/encoder_depthsplat.py:88-100</span>）。
+        </li>
+      </ul>
+
+      <h3 id="mod-costvol">4.2 深度候选与代价体</h3>
+      <p>
+        <code>MultiViewUniMatch.forward</code> 先对图像做 ImageNet 均值方差归一化，并将归一化内参还原到当前图像像素尺度
+        （第 1 行 × \(W\)，第 2 行 × \(H\)；<span class="filepath">src/model/encoder/unimatch/mv_unimatch.py:206-214, 251-259</span>）。
+        深度预测在<strong>逆深度空间</strong>进行：<code>EncoderDepthSplat</code> 传入
+        \( \rho_{\max}=1/\text{near}\)（近处逆深度大）与 \( \rho_{\min}=1/\text{far}\)
+        （<span class="filepath">src/model/encoder/encoder_depthsplat.py:162-170</span>）。
+      </p>
+      <h4>候选生成</h4>
+      <p>
+        第一尺度（<code>scale_idx=0</code>）在 \([\rho_{\min},\rho_{\max}]\) 上均匀采样 \(D_0\) 个逆深度候选
+        （<span class="filepath">src/model/encoder/unimatch/mv_unimatch.py:419-435</span>）：
+      </p>
+      <div class="formula-card">
+        \[
+        \rho_k=\rho_{\min}+\frac{k}{D_0-1}\left(\rho_{\max}-\rho_{\min}\right),
+        \qquad k=0,1,\dots,D_0-1 .
+        \]
+        <p class="eq-label">第一尺度逆深度候选（mv_unimatch.py:421-435）；默认 \(D_0=128\)</p>
+      </div>
+      <p>
+        多尺度时（<code>num_scales &gt; 1</code>），第 \(s&gt;0\) 尺度把上一尺度预测的逆深度（双线性 ×2 并 detach）
+        作为中心 \(\hat{\rho}\)，用减半的间隔构造局部候选窗口
+        （<span class="filepath">src/model/encoder/unimatch/mv_unimatch.py:409-461</span>）：
+      </p>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        D_s &amp;=\frac{D_0}{4^s},
+        \qquad
+        \Delta_s=\frac{\rho_{\max}-\rho_{\min}}{(D_0-1)\,2^s},
+        \\
+        a &amp;=\max\!\left(\rho_{\min},\; \hat{\rho}-\Delta_s\left\lfloor D_s/2\right\rfloor\right),
+        \qquad
+        b=\min\!\left(\rho_{\max},\; \hat{\rho}+\Delta_s\left(\left\lfloor D_s/2\right\rfloor-1\right)\right),
+        \\
+        \rho_{s,k} &amp;= a+\frac{k}{D_s-1}(b-a),
+        \qquad k=0,\dots,D_s-1 .
+        \end{aligned}
+        \]
+        <p class="eq-label">多尺度局部候选（mv_unimatch.py:437-461）。注意代码中 \(\Delta_s\) 使用总候选数 \(D_0\)，而窗口宽度和候选数使用当前尺度 \(D_s\)。</p>
+      </div>
+      <p>
+        候选值在第一个尺度会沿空间维复制到 \(h\times w\)；其他尺度由逐像素的 \(a,b\) 生成，因此是逐像素可变的候选集
+        （<span class="filepath">src/model/encoder/unimatch/mv_unimatch.py:463-475, 526-528</span>）。
+      </p>
+
+      <h4>平面扫描 warp 与代价体</h4>
+      <p>
+        <code>batch_features_camera_parameters</code> 把每个视角作为 reference，其余视角作为 target，
+        组成 \(B V\) 组配对（<span class="filepath">src/model/encoder/unimatch/mv_transformer.py:653-747</span>）。
+        当 \(V&gt;3\) 时，按相机中心两两距离排序，只保留最近的 <code>local_mv_match+1</code> 个视角（含自身），
+        在后续 transformer 和代价体中只使用局部近邻（<span class="filepath">src/model/encoder/encoder_depthsplat.py:151-159</span>）。
+        相对位姿为（<span class="filepath">src/model/encoder/unimatch/mv_unimatch.py:403-407</span>）：
+      </p>
+      <div class="formula-card">
+        \[
+        T_{j\leftarrow i}=E_j^{-1}E_i=\begin{bmatrix}R_{j\leftarrow i} &amp; t_{j\leftarrow i}\\0 &amp; 1\end{bmatrix},
+        \]
+        <p class="eq-label">把 reference \(i\) 的相机坐标映射到 target \(j\) 相机坐标（extrinsics 为 c2w）</p>
+      </div>
+      <p>
+        warping 函数 <code>warp_with_pose_depth_candidates</code>
+        （<span class="filepath">src/model/encoder/unimatch/matching.py:24-90</span>）把 reference 特征图上的像素网格
+        先 \(K^{-1}\) 反投影、乘实际深度、过相对位姿、再 \(K\) 重投影，最后映射到 \([-1,1]\) 网格采样 target 特征：
+      </p>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        \mathbf{X}^{\mathrm{ref}}_{h,w,k} &amp;= z_k\,K_i^{-1}\begin{bmatrix}u_{h,w}\\v_{h,w}\\1\end{bmatrix},
+        \qquad z_k=1/\rho_k,
+        \\
+        \mathbf{X}^{\mathrm{tgt}}_{h,w,k} &amp;= R_{j\leftarrow i}\,\mathbf{X}^{\mathrm{ref}}_{h,w,k}+t_{j\leftarrow i},
+        \\
+        (u',v') &amp;=\pi\!\left(K_i\,\mathbf{X}^{\mathrm{tgt}}_{h,w,k}\right),
+        \quad
+        F^{\mathrm{warp}}_{j,k}(h,w)=\mathrm{bilinear}\!\left(F^{\mathrm{mv}}_j,\,(u',v')\right).
+        \end{aligned}
+        \]
+        <p class="eq-label">
+          matching.py:46-88。注意：代码把同一个内参矩阵 \(K_i\)（reference 视角的当前尺度内参）同时用于反投影与重投影，
+          并对每个候选深度执行 <code>grid_sample(mode="bilinear", padding_mode="zeros", align_corners=True)</code>；
+          传入的深度参数是 <code>1.0 / depth_candidates</code>，因为内部候选存的是逆深度。
+        </p>
+      </div>
+      <p>
+        代价体不是差值/方差，而是 reference 与各 target warp 后特征的<strong>归一化内积，再对视角取平均</strong>
+        （<span class="filepath">src/model/encoder/unimatch/mv_unimatch.py:492-505</span>）：
+      </p>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        C_{i,k}(h,w)
+        &amp;=\frac{1}{M\sqrt{C_f}}
+        \sum_{j\neq i}\sum_{c=1}^{C_f}
+        F^{\mathrm{mv}}_{i,c}(h,w)\,
+        F^{\mathrm{warp}}_{j,c,k}(h,w),
+        \end{aligned}
+        \]
+        <p class="eq-label">cost volume（mv_unimatch.py:492-505），其中 \(M\) 为参与匹配的 target 视角数（默认 \(V-1\)，当 \(V>3\) 且启用 <code>local_mv_match</code> 时仅为局部近邻数）。实现中先对 reference 特征做 <code>unsqueeze(-3).unsqueeze(1)</code> 得到 \([BV,1,C,1,H,W]\)，与 warp 结果 \([BV,V-1,C,D,H,W]\) 逐元素相乘，再沿通道维 <code>sum(2)</code>、沿视角维 <code>mean(1)</code>；通道数为当前尺度 CNN 特征通道 \(C_f\)。对默认参数（\(C_f=128\) 与候选数 \(D\) 均由构建参数给出）正常广播为 \([BV,V-1,D,H,W]\)，再对视角取平均得到 \([BV,D,H,W]\)。</p>
+      </div>
+      <p>
+        随后把 <code>[cost_volume, features_cnn, features_mv, features_mono]</code> 沿通道拼接
+        （<span class="filepath">src/model/encoder/unimatch/mv_unimatch.py:512-514</span>），送入深度 U-Net 与深度头。
+        深度 U-Net 输出的 logits 经 softmax 得到每个候选的权重
+        （<span class="filepath">src/model/encoder/unimatch/mv_unimatch.py:520-524</span>）：
+      </p>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        p_{i,k}(h,w) &amp;=\frac{\exp(s_{i,k}(h,w))}{\sum_{k'=0}^{D_s-1}\exp(s_{i,k'}(h,w))},
+        \qquad
+        \bar{\rho}_i(h,w)=\sum_{k=0}^{D_s-1}p_{i,k}(h,w)\,\rho_{s,k},
+        \\
+        c_{\mathrm{match},i}(h,w) &amp;=\max_{k}p_{i,k}(h,w), .
+        \end{aligned}
+        \]
+        <p class="eq-label">
+          逆深度期望与匹配置信度（mv_unimatch.py:520-531；encoder_depthsplat.py:214-222）。
+          <code>match_prob</code> 取最终尺度的最大 softmax 概率并最近邻上采样到全分辨率；
+          代码没有显式计算方差/熵，因此这里把最大概率作为“匹配集中度”置信度使用。
+        </p>
+      </div>
+      <p>
+        最终逆深度经深度 DPT 残差上采样（下一节）后，在 <code>MultiViewUniMatch</code> 末尾统一取倒数得到实际深度：
+        \(z=1/\bar{\rho}\)（<span class="filepath">src/model/encoder/unimatch/mv_unimatch.py:567-572</span>）。
+      </p>
+
+      <h3 id="mod-mvtrans">4.3 多视角 Transformer（UniMatch 风格）</h3>
+      <p>
+        MV Transformer 作用在 CNN 最粗尺度特征上（默认 <code>lowest_feature_resolution=4</code> 时为 1/4 分辨率；
+        多尺度时为 1/8、1/4 的粗尺度），使用
+        <code>MultiViewFeatureTransformer(num_layers=6, d_model=128, nhead=1, ffn_dim_expansion=4)</code>
+        （<span class="filepath">src/model/encoder/unimatch/mv_unimatch.py:65-71</span>）。
+        输入特征先加上窗口内正弦位置编码 <code>mv_feature_add_position</code>
+        （<span class="filepath">src/model/encoder/unimatch/utils.py:164-178</span>），
+        再按 batch 展平为每个视角的 token 序列。
+      </p>
+      <p>
+        每个 <code>TransformerBlock</code> 包含“自注意力（无 FFN）+ 跨视角注意力 + FFN”
+        （<span class="filepath">src/model/encoder/unimatch/mv_transformer.py:292-499</span>）。
+        对于有 \(N\) 个视角的输入，<code>batch_features</code> 把每个视角 \(i\) 作为 query，
+        把其余 \(N-1\) 个（或 <code>nn_matrix</code> 选出的局部近邻）视角作为 key/value
+        （<span class="filepath">src/model/encoder/unimatch/mv_transformer.py:502-537</span>）。
+        当 <code>attn_splits=2</code> 时，注意力在 \(K\times K=2\times2\) 个窗口内计算，窗口大小
+        \(H/K\times W/K\)；奇数层使用 shifted window（偏移半个窗口）并加 Swin 注意力 mask
+        （<span class="filepath">src/model/encoder/unimatch/mv_transformer.py:19-57, 559-574</span>）。
+      </p>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        \mathrm{Attn}(Q,K,V)
+        &amp;=\mathrm{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}}+M\right)V,
+        \qquad
+        M_{ab}\in\{0,-100\}\ \text{(Swin cross-window mask)},
+        \\
+        \text{Multi-view cross-attention:}\quad
+        Q &amp;=W_Q x_i,\qquad
+        K=\bigoplus_{j\in\mathcal{N}(i)} W_K x_j,\qquad
+        V=\bigoplus_{j\in\mathcal{N}(i)} W_V x_j,
+        \\
+        \tilde{x}_i &amp;= x_i + \mathrm{MLP}\!\left([x_i;\; \mathrm{Norm}(\mathrm{Attn}\cdot W_O)]\right).
+        \end{aligned}
+        \]
+        <p class="eq-label">
+          mv_transformer.py:60-150, 292-414。多视角情况下 \(K,V\) 把其他视角的同一窗口 token 拼在序列维
+          （窗口内 token 数乘以 \(N-1\)），softmax 对所有其他视角 token 归一化；单头、单尺度时
+          \(nhead=1\)。代码中没有可学习的 camera token；相机几何通过
+          <code>nn_matrix</code> 局部视角选择、位置编码和后续 relative-pose warp 注入。
+        </p>
+      </div>
+      <p>
+        <code>with_shift</code> 在奇数层为真；窗口注意力内部把 \(q,k,v\) reshape 成
+        <code>[B*K*K, H/K*W/K, C]</code>，shift 层先在空间维 roll 半个窗口再切窗、乘 mask，
+        计算后 roll 回去（<span class="filepath">src/model/encoder/unimatch/mv_transformer.py:171-208</span>）。
+        该设计以窗口注意力近似长程多视角对应，同时保持 transformer 的 token 数不变。
+        最终 MV 特征再经 <code>ViTFeaturePyramid</code> 生成多尺度列表，供代价体和 DPT 使用。
+      </p>
+
+      <h3 id="mod-depthunet">4.4 深度 U-Net 与学习上采样</h3>
+      <p>
+        每个尺度构造一个轻量 U-Net 回归器（<span class="filepath">src/model/encoder/unimatch/mv_unimatch.py:94-169</span>）：
+        <code>Conv3x3(in_channels, C) → GroupNorm(8) → GELU</code>，接
+        <code>UNetModel(model_channels=C, channel_mult=[1,1,1], num_res_blocks=1,
+        attention_resolutions=[4], num_head_channels=32, use_cross_view_self_attn=True)</code>，
+        再 <code>Conv3x3</code> 输出，并与输入的 \(1\times1\) 卷积分支相加（residual）。
+        其中 <code>C=depth_unet_channels // 2^s</code>（默认 128）；输入通道为
+        \(D_s + C_{\mathrm{cnn}} + C_{\mathrm{mv}} + C_{\mathrm{mono}}\)。
+      </p>
+      <p>
+        <code>use_cross_view_self_attn=True</code> 时，U-Net 的注意力层把同一 batch 内各视角的 token 合并：
+        在 <span class="filepath">src/model/encoder/unimatch/ldm_unet/unet.py:535-569</span> 中，
+        <code>qkv</code> 由 <code>[(b v) n t]</code> 重排为 <code>[b n (v t)]</code>，在“视角 × 空间位置”的联合 token 上做 self-attention，
+        再还原为 <code>(b v)</code>。每次前向开始通过 <code>set_num_views(self.regressor, num_views=v)</code>
+        更新 <code>n_frames</code>，因此训练时随机 2–8 个输入视角也能正确工作
+        （<span class="filepath">src/model/encoder/unimatch/mv_unimatch.py:248-249, 580-589</span>）。
+        注意力分辨率由 <code>attention_resolutions</code> 控制：默认构造函数为 <code>[4]</code>，
+        表示在特征图下采样率 4 的 U-Net 层插入注意力（多尺度时 `unet_attn_resolutions` 会翻倍）。
+      </p>
+      <p>
+        深度头输出 \(D_s\) 个候选 logits，softmax 后乘候选求和得到 \(\bar{\rho}\)。
+        在最后一个尺度，先双线性上采样 \(\bar{\rho}\) 到全分辨率，再用 DPT 预测<strong>残差逆深度</strong>
+        （<span class="filepath">src/model/encoder/unimatch/mv_unimatch.py:544-565</span>）：
+      </p>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        \rho_{\mathrm{up}} &amp;= \mathrm{Bilinear}(\bar{\rho},\, \text{scale}=U),
+        \qquad
+        \rho_{\mathrm{res}} = \mathrm{DPT}\!\left(F^{\mathrm{mono}},\,F^{\mathrm{cnn}},\,F^{\mathrm{mv}},\,\bar{\rho}\right),
+        \\
+        \hat{\rho} &amp;= \mathrm{clamp}\!\left(\rho_{\mathrm{up}}+\rho_{\mathrm{res}},\;\rho_{\min},\;\rho_{\max}\right),
+        \qquad
+        \hat{z} = \frac{1}{\hat{\rho}}.
+        \end{aligned}
+        \]
+        <p class="eq-label">
+          学习上采样：DPTHead 的最后一层零初始化，初始等价于双线性上采样（mv_unimatch.py:544-565；
+          dpt_head.py:419-444）。clamp 后取倒数得到实际深度。
+        </p>
+      </div>
+      <p>
+        若 <code>self.training</code> 且不在最后一个尺度，会把每个中间尺度的 \(\bar{\rho}\) 双线性上采样到原图分辨率并记录到
+        <code>depth_preds</code>，与最后的 \(\hat{z}\) 一起返回（循环结束后统一取倒数）。
+        这就是第 5.2 节中“中间深度监督”的来源。
+      </p>
+
+      <h3 id="mod-gaussian">4.5 Gaussian 参数化</h3>
+      <p>
+        在 <code>EncoderDepthSplat.forward</code> 的非 depth-only 路径中
+        （<span class="filepath">src/model/encoder/encoder_depthsplat.py:209-363</span>），
+        全分辨率深度 \(\hat{z}\)、单目/多视角融合特征 \(F\)、匹配置信度 \(c_{\mathrm{match}}\) 与输入图像一起送入
+        <code>gaussian_regressor</code> / <code>gaussian_head</code>，逐像素输出 37 个原始值。
+        随后 <span class="filepath">src/model/encoder/common/gaussian_adapter.py:49-102</span>
+        把原始值转换为高斯参数。
+      </p>
+
+      <h4>1) Head 输出布局与亚像素偏移</h4>
+      <p>
+        <code>num_gaussian_parameters = gaussian_adapter.d_in + 2 + 1 = 37</code>
+        （<span class="filepath">src/model/encoder/encoder_depthsplat.py:118-129</span>）。
+        前 1 维是 opacity 的 logit，接下来 2 维是像素内偏移 logits，剩余 34 维为
+        scale(3) + quaternion(4) + SH(3·9)：
+      </p>
+      <div class="formula-card">
+        \[
+        \mathbf{y}=
+        \big[\;\underbrace{o_{\mathrm{raw}}}_{1},\;
+        \underbrace{\Delta x_{\mathrm{raw}},\,\Delta y_{\mathrm{raw}}}_{2},\;
+        \underbrace{\mathbf{s}_{\mathrm{raw}}}_{3},\;
+        \underbrace{\mathbf{q}_{\mathrm{raw}}}_{4},\;
+        \underbrace{\mathbf{c}_{\mathrm{raw}}}_{3\times 9}\;\big]\in\mathbb{R}^{37},
+        \]
+        <p class="eq-label">每像素输出 37 维（sh_degree=2；encoder_depthsplat.py:118-129, 278-292）</p>
+      </div>
+      <p>
+        像素坐标从 <code>sample_image_grid</code> 的归一化像素中心 \(\mathbf{x}=(x,y)\) 出发，
+        加上有界亚像素偏移（<span class="filepath">src/model/encoder/encoder_depthsplat.py:282-292</span>）：
+      </p>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        \mathbf{x}' &amp;= \mathbf{x} + \left(\sigma(\Delta_{\mathrm{raw}})-0.5\right)\odot \left(\frac{1}{W},\,\frac{1}{H}\right),
+        \qquad \Delta_{\mathrm{raw}}\in\mathbb{R}^2,
+        \end{aligned}
+        \]
+        <p class="eq-label">
+          亚像素偏移（encoder_depthsplat.py:289-292）。\(\sigma(\cdot)\) 为 sigmoid，
+          因此偏移落在当前像素的 \([-0.5,\,0.5]\) 像素尺寸范围内；这保证 Gaussian 中心在像素网格附近但不被锁死。
+          注意代码<strong>没有</strong>沿深度方向的 offset：均值深度直接使用深度分支输出 \(\hat{z}\)。
+        </p>
+      </div>
+
+      <h4>2) 高斯均值</h4>
+      <p>
+        <code>GaussianAdapter</code> 调用 <code>get_world_rays</code> 得到世界射线起点与方向，
+        再按深度放置均值（<span class="filepath">src/model/encoder/common/gaussian_adapter.py:89-91</span>）：
+      </p>
+      <div class="formula-card">
+        \[
+        \mu_g=\mathbf{o}+\hat{z}\,\mathbf{d}_{\mathrm{world}}(\mathbf{x}'),
+        \qquad
+        \hat{z}\in\mathbb{R}_{&gt;0}.
+        \]
+        <p class="eq-label">Gaussian 均值 = 射线原点 + 世界方向 × 预测深度；\(\mathbf{d}\) 的相机 Z 分量为 1，因此 \(\hat{z}\) 就是相机空间深度</p>
+      </div>
+
+      <h4>3) 尺度、四元数与协方差</h4>
+      <p>
+        尺度预测先减 4 再 softplus，并 clamp 到配置范围
+        （<span class="filepath">src/model/encoder/common/gaussian_adapter.py:62-67</span>；
+        <span class="filepath">config/model/encoder/depthsplat.yaml:9-10</span>）：
+      </p>
+      <div class="formula-card">
+        \[
+        \mathbf{s}=\mathrm{clamp}\!\left(\mathrm{softplus}(\mathbf{s}_{\mathrm{raw}}-4),\; s_{\min},\; s_{\max}\right),
+        \qquad s_{\min}=10^{-10},\; s_{\max}=3 .
+        \]
+        <p class="eq-label">尺度有界化（gaussian_adapter.py:64-67）。视频推理配置常覆盖 \(s_{\max}=0.1\)。</p>
+      </div>
+      <p>
+        四元数先做归一化（代码使用 eps=1e-8），分量顺序为 <code>(i,j,k,r)</code>，即 xyzw
+        （<span class="filepath">src/model/encoder/common/gaussian_adapter.py:69-72</span>、
+        <span class="filepath">src/model/encoder/common/gaussians.py:8-30</span>）：
+      </p>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        \mathbf{q}&amp;=\frac{\mathbf{q}_{\mathrm{raw}}}{\lVert\mathbf{q}_{\mathrm{raw}}\rVert+\epsilon},
+        \qquad
+        \mathrm{two\_s}=\frac{2}{\lVert\mathbf{q}\rVert^2+\epsilon},
+        \qquad
+        \mathbf{q}=(i,j,k,r),
+        \\
+        R(\mathbf{q})&amp;=
+        \begin{bmatrix}
+        1-\mathrm{two\_s}(j^2+k^2) &amp; \mathrm{two\_s}(ij-kr) &amp; \mathrm{two\_s}(ik+jr)\\
+        \mathrm{two\_s}(ij+kr) &amp; 1-\mathrm{two\_s}(i^2+k^2) &amp; \mathrm{two\_s}(jk-ir)\\
+        \mathrm{two\_s}(ik-jr) &amp; \mathrm{two\_s}(jk+ir) &amp; 1-\mathrm{two\_s}(i^2+j^2)
+        \end{bmatrix}.
+        \end{aligned}
+        \]
+        <p class="eq-label">四元数到旋转矩阵（gaussians.py:8-30；顺序沿用 PyTorch3D 但改为 scipy 的 xyzw 排列）</p>
+      </div>
+      <p>
+        相机空间协方差与旋转到世界空间由 <code>build_covariance</code> 和 <code>GaussianAdapter.forward</code> 完成
+        （<span class="filepath">src/model/encoder/common/gaussians.py:33-44</span>、
+        <span class="filepath">src/model/encoder/common/gaussian_adapter.py:84-87</span>）：
+      </p>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        \Sigma_{\mathrm{cam}}
+        &amp;= R(\mathbf{q})\,\mathrm{diag}(\mathbf{s})\,\mathrm{diag}(\mathbf{s})^\top R(\mathbf{q})^\top
+        = R(\mathbf{q})\,\mathrm{diag}(\mathbf{s}^2)\,R(\mathbf{q})^\top,
+        \\
+        \Sigma_{\mathrm{world}}
+        &amp;= R_{c2w}\,\Sigma_{\mathrm{cam}}\,R_{c2w}^\top,
+        \qquad R_{c2w}=E_{[:3,:3]}.
+        \end{aligned}
+        \]
+        <p class="eq-label">
+          协方差构造（gaussians.py:33-44；gaussian_adapter.py:84-87）。
+          模型直接以世界空间协方差 \(\Sigma_{\mathrm{world}}\)、均值 \(\mu_g\)、opacity 与 SH 送入光栅化器；
+          <code>scales</code>/<code>rotations</code> 字段仅用于导出 PLY，代码注释指出它们尚未旋转到世界空间（gaussian_adapter.py:98-101）。
+        </p>
+      </div>
+      <div class="callout legacy">
+        <div class="callout-title">关于 get_scale_multiplier</div>
+        <code>GaussianAdapter.get_scale_multiplier</code> 仍存在于文件末尾
+        （<span class="filepath">src/model/encoder/common/gaussian_adapter.py:104-115</span>），
+        其公式为
+        \[
+        m=0.1\sum_{i=1}^{2}\left(K_{2\times2}^{-1}\begin{bmatrix}1/W\\1/H\end{bmatrix}\right)_i,
+        \]
+        这是 MVSplat 时代按像素投影尺度缩放高斯半径的辅助工具。
+        当前 <code>EncoderDepthSplat</code> 与 <code>GaussianAdapter.forward</code> 都没有调用它；
+        当前尺度约束来自上面的 softplus + clamp。保留它不影响前向，但也不参与梯度。
+      </div>
+
+      <h4>4) 球谐颜色与旋转</h4>
+      <p>
+        <code>sh_degree=2</code>，\(d_{\mathrm{sh}}=(2+1)^2=9\) 个球谐基函数，每个 RGB 通道各 9 个系数，
+        因此 head 输出 \(3\times 9=27\) 个 SH 原始值。预测值先 reshape 为 <code>[... , 3, d_sh]</code>，
+        乘以初始化 mask；<code>sh_mask</code> 在构造时把 degree \(l\) 的块设为 \(0.1\cdot 0.25^l\)，DC 分量保持 1
+        （<span class="filepath">src/model/encoder/common/gaussian_adapter.py:38-47, 74-76</span>）。
+        若 <code>init_sh_input_img=true</code>，再给 DC 系数加上输入图像颜色的 RGB2SH 编码
+        （<span class="filepath">src/model/encoder/common/gaussian_adapter.py:78-82, 126-128</span>）：
+      </p>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        m_0 &amp;=1,\qquad m_l=0.1\cdot 0.25^l\quad (l=1,2),
+        \\
+        c_{\mathrm{DC}} &amp;\leftarrow c_{\mathrm{DC}}+ \mathrm{RGB2SH}(I),\qquad
+        \mathrm{RGB2SH}(I)=\frac{I-0.5}{C_0},\quad C_0=0.28209479177387814\approx\frac{1}{2\sqrt{\pi}},
+        \\
+        c(d) &amp;= 0.5+\sum_{l=0}^{2}\sum_{m=-l}^{l} c_l^m\,Y_l^m(d),
+        \qquad d=\frac{\mu_g-\mathrm{campos}}{\lVert\mu_g-\mathrm{campos}\rVert}.
+        \end{aligned}
+        \]
+        <p class="eq-label">
+          SH 初始化与颜色求值（gaussian_adapter.py:38-82, 126-128）。\(0.5+\) 与 SH 基函数求值在外部 3DGS 光栅化器内完成；
+          \(C_0 \) 是 \(Y_0^0\) 常数，因此 DC 初始化的颜色正好等于对应像素的输入 RGB。
+        </p>
+      </div>
+      <p>
+        预测的 SH 系数与高斯都在相机坐标系中预测，但渲染在 world 坐标系下进行，
+        所以 SH 系数需要用 Wigner D 矩阵旋转到世界坐标系
+        （<span class="filepath">src/model/encoder/common/gaussian_adapter.py:96</span>、
+        <span class="filepath">src/misc/sh_rotation.py:10-30</span>）：
+      </p>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        (\alpha,\beta,\gamma)&amp;=\mathrm{matrix\_to\_angles}(R_{c2w}),
+        \\
+        \tilde{\mathbf{c}}_l &amp;=D^{l}(\alpha,\beta,\gamma)\,\mathbf{c}_l,
+        \qquad l=0,1,2 .
+        \end{aligned}
+        \]
+        <p class="eq-label">
+          sh_rotation.py:10-30：对每个 degree 调用 e3nn 的 <code>wigner_D(l, alpha, beta, gamma)</code>，
+          以 <code>einsum</code> 作用于对应该 degree 的 \((2l+1)\) 个系数块。
+          其中 \(D^{l}\) 由 e3nn 的 <code>wigner_D(l, alpha, beta, gamma)</code> 生成，直接左乘到该阶的次数向量上。
+        </p>
+      </div>
+      <p>
+        最终 <code>Gaussians</code> 数据类包含 <code>means</code>、<code>covariances</code>、<code>harmonics</code>、
+        <code>opacities</code>（以及仅用于导出的 <code>scales</code>、<code>rotations</code>）
+        （<span class="filepath">src/model/encoder/common/gaussian_adapter.py:15-21, 93-102</span>）。
+      </p>
+
+      <h4>5) Opacity</h4>
+      <p>
+        opacity 是逐高斯标量，由 head 第 1 维经 sigmoid 得到
+        （<span class="filepath">src/model/encoder/encoder_depthsplat.py:277-279</span>）：
+      </p>
+      <div class="formula-card">
+        \[
+        o_g=\sigma(o_{\mathrm{raw}})\in(0,1).
+        \]
+        <p class="eq-label">不透明度（encoder_depthsplat.py:278）。该值不随视角变化，进入光栅化器的 <code>opacities</code>。</p>
+      </div>
+      <p>
+        在训练拼接中间深度时，opacity 与其余 Gaussian 参数会沿 batch 维复制给每个深度假设
+        （<span class="filepath">src/model/encoder/encoder_depthsplat.py:255-279</span>），
+        因此不同深度的渲染共享同一套颜色与形状参数，只改变均值位置。
+      </p>
+
+      <h3 id="mod-raster">4.6 可微 CUDA Splatting 与 Alpha 合成</h3>
+      <p>
+        <code>render_cuda</code>（<span class="filepath">src/model/decoder/cuda_splatting.py:46-126</span>）
+        是外部 CUDA 光栅化器 <code>diff_gaussian_rasterization</code> 的薄封装。调用方把
+        <code>(B,V)</code> 展平并把同一批 Gaussians 重复到每个目标视角
+        （<span class="filepath">src/model/decoder/decoder_splatting_cuda.py:46-57</span>）。
+        渲染前做一次<strong>尺度不变归一化</strong>：
+      </p>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        \kappa &amp;= \frac{1}{\mathrm{near}},
+        \qquad
+        \mathbf{t}' = \kappa\mathbf{t},
+        \qquad
+        \mu' = \kappa\mu,
+        \qquad
+        \Sigma' = \kappa^2\Sigma,
+        \qquad
+        \mathrm{near}'=\kappa\,\mathrm{near}=1,
+        \qquad
+        \mathrm{far}'=\kappa\,\mathrm{far}.
+        \end{aligned}
+        \]
+        <p class="eq-label">
+          scale-invariant 归一化（cuda_splatting.py:62-70）。相机旋转、内参不变；
+          同时缩放相机平移与场景几何保持投影不变，但把 near/far 与坐标压到稳定数值范围。
+        </p>
+      </div>
+      <p>
+        接着由归一化内参计算 FOV（<code>get_fov</code>），构造透视投影矩阵与 view matrix：
+      </p>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        l &amp;=-n\tan\frac{\mathrm{fov}_x}{2},\quad r=n\tan\frac{\mathrm{fov}_x}{2},\quad
+        b=-n\tan\frac{\mathrm{fov}_y}{2},\quad t=n\tan\frac{\mathrm{fov}_y}{2},
+        \\
+        P &amp;=
+        \begin{bmatrix}
+        \frac{2n}{r-l} &amp; 0 &amp; \frac{r+l}{r-l} &amp; 0\\
+        0 &amp; \frac{2n}{t-b} &amp; \frac{t+b}{t-b} &amp; 0\\
+        0 &amp; 0 &amp; \frac{f}{f-n} &amp; -\frac{fn}{f-n}\\
+        0 &amp; 0 &amp; 1 &amp; 0
+        \end{bmatrix},
+        \qquad
+        V=E^{-1},\qquad
+        \mathrm{full\_projection}=V^\top P^\top .
+        \end{aligned}
+        \]
+        <p class="eq-label">
+          cuda_splatting.py:16-43, 79-86。代码注释说明该投影把视锥映射到 NDC 的 X/Y∈(-1,1)、Z∈(0,1) 且 Z 翻转；
+          传给 rasterizer 前对投影矩阵和外参逆矩阵都做了转置，以匹配 CUDA 光栅化器的行主序约定。
+        </p>
+      </div>
+      <p>
+        光栅化器设置 <code>GaussianRasterizationSettings</code>：图像高宽、<code>tanfovx/tanfovy</code>、
+        背景色、<code>scale_modifier=1.0</code>、<code>viewmatrix</code>、<code>projmatrix</code>、
+        <code>sh_degree=isqrt(d_sh)-1</code>、<code>campos=extrinsics[:3,3]</code>、<code>prefiltered=False</code>
+        （<span class="filepath">src/model/decoder/cuda_splatting.py:72-111</span>）。
+        传入的 3D 协方差是 <code>cov3D_precomp</code>（取上三角 6 个元素）
+        （<span class="filepath">src/model/decoder/cuda_splatting.py:114-123</span>）。
+        其内部按 3DGS 标准流程：
+      </p>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        \Sigma_{2D} &amp;= J\,W\,\Sigma_{\mathrm{world}}\,W^\top J^\top,
+        \\
+        \alpha_i(\mathbf{x}) &amp;= o_i\exp\!\left(-\frac{1}{2}(\mathbf{x}-\mu_{2D,i})^\top\Sigma_{2D,i}^{-1}(\mathbf{x}-\mu_{2D,i})\right),
+        \\
+        \mathbf{C}(\mathbf{x}) &amp;=\sum_{i=1}^{N_g}\mathbf{c}_i(\mathbf{d}_i)\,\alpha_i(\mathbf{x})
+        \prod_{j&lt;i}\left(1-\alpha_j(\mathbf{x})\right)
+        +\left[\prod_{j=1}^{N_g}\left(1-\alpha_j(\mathbf{x})\right)\right]\mathbf{b},
+        \end{aligned}
+        \]
+        <p class="eq-label">
+          EWA 2D 投影、高斯 alpha 与 alpha compositing（标准 3DGS 光栅化公式；具体 CUDA 实现位于外部包
+          <code>diff_gaussian_rasterization</code>，代码通过 <code>cov3D_precomp</code>、<code>opacities</code>、<code>shs</code> 接入）。
+          \(J\) 是投影函数在 \(\mu\) 处的 Jacobian，\(W\) 是 view rotation，\(\mathbf{b}\) 为背景色（数据集配置默认黑色）。
+          光栅化器按 tile 将高斯按深度排序并从前向后累积，因此 \(i\) 的前后顺序由光栅化器决定。
+        </p>
+      </div>
+      <p>
+        当 <code>use_sh=False</code> 时，可以把任意逐高斯标量颜色重复 3 份作为 <code>shs</code>（仅第 0 阶）来渲染深度：
+        <code>render_depth_cuda</code> 取每个高斯相机空间的 \(z\)、<code>1/z</code> 或 log 作为 fake color 后走同一 alpha 合成
+        （<span class="filepath">src/model/decoder/cuda_splatting.py:225-264</span>）：
+      </p>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        z_i &amp;= \left[R_{c2w}^\top(\mu_i-\mathbf{t}_{c2w})\right]_z,
+        \qquad
+        \text{mode="depth": } \mathrm{fake}_i = z_i,
+        \quad
+        \text{mode="disparity": } \mathrm{fake}_i = 1/z_i,
+        \\
+        D(\mathbf{x}) &amp;= \sum_{i}z_i\,\alpha_i(\mathbf{x})\prod_{j&lt;i}(1-\alpha_j(\mathbf{x}))
+        \quad(\text{composite of repeated 3-channel color, averaged}).
+        \end{aligned}
+        \]
+        <p class="eq-label">深度渲染（cuda_splatting.py:225-264）。训练默认 <code>train.depth_mode=null</code>，深度渲染主要用于可视化/调试。</p>
+      </div>
+      <p>
+        光栅化器返回 <code>image</code>（形状 3×H×W）与 <code>radii</code>；<code>render_cuda</code> 对 batch 中每个相机循环并 stack。
+        由于整个过程可微（通过 <code>means3D</code> 的梯度与预计算协方差、不透明度、SH），渲染 RGB 的损失可以同时反传到深度分支与 Gaussian 分支。
+      </p>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="training">
+      <h2><span class="num">5</span>损失与训练</h2>
+
+      <h3 id="train-loss">5.1 RGB 渲染损失</h3>
+      <p>
+        默认训练损失由 <code>LossMse</code> 与 <code>LossLpips</code> 组成
+        （<span class="filepath">src/loss/loss_mse.py</span>、<span class="filepath">src/loss/loss_lpips.py</span>）。
+        对每个 target 视角的渲染图 \(\hat{I}_{b,t}\) 与 GT \(I_{b,t}\)：
+      </p>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        \mathcal{L}_{\mathrm{MSE}}
+        &amp;=\frac{1}{B\cdot 3\cdot T\cdot H\cdot W}\sum_{b,t,c,h,w}\left(\hat{I}_{b,t,c,h,w}-I_{b,t,c,h,w}\right)^2
+        \quad\text{(default: l1\_loss=false)},
+        \\
+        \mathcal{L}_{\mathrm{LPIPS}}
+        &amp;=\mathrm{LPIPS}_{\mathrm{VGG}}\!\left(\hat{I},\,I;\ \text{normalize=True}\right),
+        \\
+        \mathcal{L}_{\mathrm{RGB}}
+        &amp;=\lambda_{\mathrm{MSE}}\mathcal{L}_{\mathrm{MSE}}+\lambda_{\mathrm{LPIPS}}\mathcal{L}_{\mathrm{LPIPS}},
+        \qquad
+        \lambda_{\mathrm{MSE}}=1.0,\quad \lambda_{\mathrm{LPIPS}}=0.05 .
+        \end{aligned}
+        \]
+        <p class="eq-label">
+          loss_mse.py:33-44；loss_lpips.py:33-59；config/loss/mse.yaml；config/loss/lpips.yaml 与 experiment 覆盖。
+          LPIPS 在 <code>global_step &lt; apply_after_step</code> 时直接返回 0；基础默认 <code>apply_after_step=150000</code>，
+          但 re10k/dl3dv 实验配置覆盖为 0（训练一开始就启用）。
+        </p>
+      </div>
+      <p>
+        <code>LossMse</code> 还支持两个可选处理：若传入 <code>valid_depth_mask</code> 且包含混合值，会在 MSE 中过滤无效像素；
+        若 <code>train.train_ignore_large_loss &gt; 0</code>，只保留 \(\delta^2 &lt; \text{clamp}\) 的像素
+        （<span class="filepath">src/loss/loss_mse.py:35-44</span>）。
+        当前训练步传 <code>valid_depth_mask=None</code>（<span class="filepath">src/model/model_wrapper.py:239</span>），
+        默认 <code>train_ignore_large_loss=0</code>，因此通常就是全部像素的均方误差。
+        LPIPS 使用 <code>lpips.LPIPS(net="vgg")</code>，输入为 [0,1] 图像并设置 <code>normalize=True</code>，
+        输出在 batch/view 维取均值（<span class="filepath">src/loss/loss_lpips.py:33, 54-59</span>）。
+      </p>
+
+      <h3 id="train-intermediate">5.2 中间深度监督（中间渲染损失）</h3>
+      <p>
+        当 <code>model.encoder.supervise_intermediate_depth=true</code> 且 <code>num_scales&gt;1</code> 时，
+        训练阶段的 <code>MultiViewUniMatch</code> 会把每个非最终尺度预测的逆深度双线性上采样到原图分辨率，
+        存入 <code>depth_preds</code>；最终尺度得到最终深度。循环结束后所有深度统一取倒数变成实际深度
+        （<span class="filepath">src/model/encoder/unimatch/mv_unimatch.py:533-572</span>）。
+        在 <code>EncoderDepthSplat.forward</code> 中：
+      </p>
+      <ul>
+        <li>
+          设 <code>num_depths = len(depth_preds)</code>，其中最后一个为最终深度，前 \(m=\text{num\_depths}-1\) 个为中间深度。
+          代码把中间深度沿 batch 维拼接到最终深度前面
+          （<span class="filepath">src/model/encoder/encoder_depthsplat.py:255-275</span>）。
+        </li>
+        <li>
+          同时把 <code>densities</code> 与 <code>raw_gaussians</code>（共享的 Gaussian 参数）沿 batch 维复制 \(m+1\) 份，
+          并对 <code>input_images</code> 做相同的重复。
+          batch 大小变为 \(B(m+1)\)；对每组深度，<code>GaussianAdapter</code> 用同一组 scale/rotation/SH/opacity，
+          仅用不同深度重新计算均值 \(\mu=\mathbf{o}+\mathbf{z}\,\mathbf{d}\) 和世界协方差（协方差与深度无关）。
+          “shared color head” 注释正说明这一点（<span class="filepath">src/model/encoder/encoder_depthsplat.py:270-315</span>）。
+        </li>
+        <li>
+          <code>ModelWrapper.training_step</code> 检测到 Gaussian batch 维大于 target batch 维后，
+          把渲染输出按“中间深度组在前、最终深度组在后”拆分
+          （<span class="filepath">src/model/model_wrapper.py:165-215</span>），
+          对最终输出计算一次 \(\mathcal{L}_{\mathrm{RGB}}\)，再对每个中间组的渲染输出计算同样损失并按 0.9 的幂次衰减：
+          \[
+          \mathcal{L}_{\mathrm{total}}
+          =\mathcal{L}_{\mathrm{RGB}}(\text{final})
+          +\sum_{i=0}^{m-1}\lambda^{\,m-i}\,
+          \mathcal{L}_{\mathrm{RGB}}(\text{intermediate}_i),
+          \qquad \lambda=0.9 .
+          \]
+          其中 \(i=0\) 是最粗的中间深度，权重 \(0.9^m\)；离最终尺度最近的中间深度权重 \(0.9^1=0.9\)
+          （<span class="filepath">src/model/model_wrapper.py:263-333</span>、<span class="filepath">config/main.yaml:64</span>）。
+          \(m=1\)（例如两尺度）时，唯一的中间深度损失权重为 0.9，与配置中的
+          <code>intermediate_loss_weight: 0.9</code> 直接对应。
+        </li>
+      </ul>
+      <div class="callout key">
+        <div class="callout-title">“中间深度监督”到底监督什么</div>
+        它不是用 GT 深度做 L1 回归，而是<strong>用中间深度生成 Gaussians 并渲染 target 图像，
+        用同一 RGB 渲染损失监督</strong>。由于 Gaussian 参数由共享 head 给出，只有均值随深度改变，
+        这迫使中间尺度的深度估计也能重建出合理的新视角。推理时（<code>self.training=False</code>）
+        不会 append 中间深度，因此不会构造额外的渲染组。
+      </div>
+
+      <h3 id="train-optim">5.3 优化器、调度与 batch/step 缩放</h3>
+      <p>
+        优化器在 <span class="filepath">src/model/model_wrapper.py:1074-1128</span> 中按参数名分组：
+      </p>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        \text{Param group 1 (pretrained mono backbone):}\quad &amp;\eta_{\mathrm{mono}}=2\times10^{-6},
+        \\
+        \text{Param group 2 (all other params):}\quad &amp;\eta_{\mathrm{new}}=2\times10^{-4},
+        \\
+        \text{Optimizer:}\quad &amp;\mathrm{AdamW}(\eta,\ \mathrm{wd}=0.01),
+        \\
+        \text{Scheduler:}\quad &amp;\mathrm{OneCycleLR}\!\left(\mathrm{max\_steps}+10,\ 0.01,\ \text{cos}\right).
+        \end{aligned}
+        \]
+        <p class="eq-label">
+          model_wrapper.py:1074-1128 与 config/main.yaml:37-41。
+          只有参数名包含 <code>"pretrained"</code> 的模块（即 DINOv2 主干）使用小学习率
+          <code>lr_monodepth</code>；其余为 <code>lr</code>。
+        </p>
+      </div>
+      <p>
+        注意 <code>config/main.yaml</code> 中虽然保留了 <code>warm_up_steps: 2000</code>，
+        但当前 <code>configure_optimizers</code> 只用 OneCycleLR 的 <code>pct_start=0.01</code> 做起始比例，
+        没有按 2000 步线性 warm-up 的逻辑；<code>warm_up_steps</code> 是 <code>OptimizerCfg</code> 字段但未被读取。
+        梯度裁剪来自 Lightning Trainer 的 <code>trainer.gradient_clip_val=0.5</code>
+        （<span class="filepath">src/main.py:135-149</span>、<span class="filepath">config/main.yaml:92</span>）。
+      </p>
+      <p>
+        <strong>Batch / steps 缩放规则</strong>（README.md “Training”）：
+        默认用 4×GH200（每卡 96GB）训练；也可以换用不同 GPU 数量，但需保持总训练样本数不变：
+        \[
+        N_{\mathrm{samples}}
+        = \#\mathrm{GPUs}\times B_{\mathrm{train}}\times \mathrm{max\_steps}.
+        \]
+        例如 <span class="filepath">scripts/re10k_depthsplat_train.sh</span> 给出的三组等价配置：
+        4 GPU × batch 8 × 150k steps、4×4090 × batch 4 × 300k steps、单 A100 × batch 8 × 600k steps，
+        三者乘积均为 \(4.8\times10^6\) 个样本（README 说明只要求这一乘积相同，PSNR 差异最多约 0.1 dB）。
+      </p>
+
+      <h3 id="train-config">5.4 训练配置速查</h3>
+      <table>
+        <thead><tr><th>项</th><th>代码 / 配置值</th><th>说明与出处</th></tr></thead>
+        <tbody>
+          <tr><td>RGB 主损失</td><td><code>mse.weight=1.0</code></td><td>均方误差；<code>train.l1_loss=false</code>（<span class="filepath">config/loss/mse.yaml</span>）</td></tr>
+          <tr><td>LPIPS</td><td><code>weight=0.05</code>，实验 <code>apply_after_step=0</code></td><td>VGG LPIPS，<code>normalize=True</code>（<span class="filepath">config/loss/lpips.yaml</span>、experiment yaml）</td></tr>
+          <tr><td>中间深度权重</td><td><code>train.intermediate_loss_weight=0.9</code></td><td>按 \(0.9^{m-i}\) 衰减的渲染损失（<span class="filepath">src/model/model_wrapper.py:283-332</span>）</td></tr>
+          <tr><td>优化器</td><td>AdamW，\(\eta=2\times10^{-4}\)，\(\eta_{\mathrm{mono}}=2\times10^{-6}\)，wd 0.01</td><td>OneCycleLR，<code>max_steps+10</code>（<span class="filepath">src/model/model_wrapper.py:1074-1119</span>）</td></tr>
+          <tr><td>梯度裁剪</td><td><code>gradient_clip_val=0.5</code></td><td>Trainer 参数（<span class="filepath">config/main.yaml:92</span>）</td></tr>
+          <tr><td>训练步数</td><td>实验 300001（脚本可按 GPU 数调整）</td><td>保持 GPU×batch×steps 不变（README.md）</td></tr>
+          <tr><td>近/远平面</td><td>re10k <code>0.5/100</code>，dl3dv <code>0.5/200</code></td><td>转为逆深度候选范围 \(1/\text{far}\) 到 \(1/\text{near}\)（experiment yaml）</td></tr>
+          <tr><td>视角增强</td><td>50% 水平翻转；中心裁剪；crop patch 对齐</td><td><span class="filepath">src/dataset/shims/augmentation_shim.py</span>、<span class="filepath">patch_shim.py</span></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="eval">
+      <h2><span class="num">6</span>推理与评测</h2>
+
+      <h3 id="eval-sampler">6.1 评测采样与流程</h3>
+      <ul>
+        <li>
+          <strong>评测索引</strong>：<code>dataset.view_sampler=evaluation</code> 使用 JSON 索引文件，
+          每个场景给定 <code>context</code> 与 <code>target</code> 视角索引列表
+          （<span class="filepath">src/dataset/view_sampler/view_sampler_evaluation.py:44-60</span>）。
+          README 示例中 re10k 使用 <code>assets/evaluation_index_re10k.json</code> 或
+          <code>assets/re10k_ctx_6v_video.json</code>，dl3dv 使用
+          <code>assets/dl3dv_start_0_distance_100_ctx_12v_video.json</code> 等。
+        </li>
+        <li>
+          <strong>测试步</strong>：<code>test_step</code> 中 encoder 前向得到 Gaussians，decoder 用 target 外参/内参渲染；
+          可选 <code>test.render_chunk_size</code> 把大量 target 视角分块渲染，只保留拼接后的 RGB
+          （<span class="filepath">src/model/model_wrapper.py:409-470</span>）。
+          运行时间由 <code>Benchmarker</code> 统计 encoder（每次调用）与 decoder（按视角计数）的耗时。
+        </li>
+        <li>
+          <strong>保存开关</strong>（README.md）：<code>test.save_image</code>、<code>save_gt_image</code>、
+          <code>save_input_images</code>、<code>save_depth</code>、<code>save_depth_concat_img</code>、
+          <code>save_depth_npy</code>、<code>save_gaussian</code>（PLY）等；视频可由 <code>test.save_video</code> 输出，
+          支持摄像机轨迹插值、wobble 或 stabilization（<code>test.stablize_camera</code>）。
+        </li>
+        <li>
+          <strong>验证周期全量评测</strong>：<code>train.eval_model_every_n_val</code> 大于 0 时，<code>main.py</code>
+          复制配置并把 view sampler 替换为 evaluation，验证时 <code>run_full_test_sets_eval</code>
+          逐个场景计算指标与运行时间（<span class="filepath">src/main.py:50-69</span>、
+          <span class="filepath">src/model/model_wrapper.py:782-900</span>）。
+        </li>
+      </ul>
+
+      <h3 id="eval-metrics">6.2 PSNR / SSIM / LPIPS 定义与实现</h3>
+      <p>
+        指标实现位于 <span class="filepath">src/evaluation/metrics.py</span>，输入为形状
+        <code>[batch, channel, height, width]</code> 的图像，由 <code>ModelWrapper</code> 对 target 视角逐一计算后取均值。
+      </p>
+      <h4>PSNR</h4>
+      <div class="formula-card">
+        \[
+        \begin{aligned}
+        \mathrm{PSNR}(\hat{I},I)
+        &amp;=-10\log_{10}\left[\frac{1}{3HW}\sum_{c,h,w}\left(\mathrm{clip}(\hat{I}_{c,h,w},0,1)-\mathrm{clip}(I_{c,h,w},0,1)\right)^2\right].
+        \end{aligned}
+        \]
+        <p class="eq-label">
+          metrics.py:11-19：先对 GT 与预测都 <code>clip(0,1)</code>，再对 \(b,c,h,w\) 求 MSE，
+          返回每个 batch 项的 <code>-10 * mse.log10()</code>，随后在 batch/target 视角上平均。
+        </p>
+      </div>
+      <h4>SSIM</h4>
+      <div class="formula-card">
+        \[
+        \mathrm{SSIM}(x,y)
+        =\frac{(2\mu_x\mu_y+C_1)(2\sigma_{xy}+C_2)}{(\mu_x^2+\mu_y^2+C_1)(\sigma_x^2+\sigma_y^2+C_2)},
+        \qquad
+        C_1=(K_1L)^2,\quad C_2=(K_2L)^2 .
+        \]
+        <p class="eq-label">
+          metrics.py:36-52 调用 <code>skimage.metrics.structural_similarity</code>，参数：
+          <code>win_size=11</code>、<code>gaussian_weights=True</code>、<code>channel_axis=0</code>、<code>data_range=1.0</code>。
+          即按通道计算 Gaussian 加权局部 SSIM，\(L=1\)，窗口默认高斯加权参数由 skimage 决定。
+        </p>
+      </div>
+      <h4>LPIPS</h4>
+      <div class="formula-card">
+        \[
+        \mathrm{LPIPS}(\hat{I}, I)
+        =\frac{1}{B}\sum_{b=1}^{B}\mathrm{LPIPS}_{\mathrm{VGG}}\!\left(\hat{I}_b, I_b;\ \text{normalize=True}\right).
+        \]
+        <p class="eq-label">
+          metrics.py:22-33：<code>LPIPS(net="vgg")</code> 按设备缓存；输入图像先经 <code>normalize=True</code>
+          映射到网络输入范围，取输出 <code>[:,0,0,0]</code>，再在 batch/视角上取均值。
+          PSNR 与 SSIM 越高越好，LPIPS 越低越好。
+        </p>
+      </div>
+      <p>
+        注意 <code>ModelWrapper.on_test_end</code> 对每个 test batch 保存的标量求平均并写入
+        <code>scores_psnr_all.json</code> 等文件及 <code>scores_all_avg.json</code>
+        （<span class="filepath">src/model/model_wrapper.py:577-606</span>）；
+        <code>run_full_test_sets_eval</code> 则在场景级别对 target 视角求均值后汇总。
+      </p>
+
+      <h3 id="eval-depth">6.3 深度预测、微调与尺度对齐</h3>
+      <p>
+        <span class="filepath">docs/03-model-zoo.md</span> 给出了深度模型的训练流程（与代码可核查的部分）：
+      </p>
+      <ol>
+        <li>
+          用 Depth Anything V2 初始化单目特征主干，用 UniMatch 初始化多视角 Transformer；
+        </li>
+        <li>
+          在混合的 RealEstate10K 和 DL3DV 上端到端训练完整 DepthSplat（上半部分 Gaussian 渲染路径）；
+        </li>
+        <li>
+          随后在带 GT 深度的 ScanNet、TartanAir、VKITTI2 上微调深度模型；微调时随机选取 2–8 张输入图像，
+          训练分辨率为 352×640；
+        </li>
+        <li>
+          预测深度的尺度与相机位姿平移的尺度对齐（“The scale of the predicted depth is aligned with the scale of camera pose's translation”）。
+          这是因为深度预测始终在固定逆深度范围 \([1/\text{far},1/\text{near}]\) 内候选，
+          且 warp 使用真实相对位姿 \(T_{j\leftarrow i}\) 把候选深度投影到其他视角；
+          在端到端渲染/多视角匹配训练中，深度必须与相机平移一致才能对齐视图。
+        </li>
+      </ol>
+      <p>
+        推理时使用 <span class="filepath">scripts/inference_depth.sh</span> 的配置：
+        <code>train.forward_depth_only=true</code>、<code>checkpointing.pretrained_depth=...</code>、
+        <code>test.save_depth=true</code> / <code>save_depth_concat_img=true</code>。
+        由于 <code>forward_depth_only=true</code>，<code>test_step</code> 在 encoder 后跳过 decoder，
+        直接取 <code>encoder</code> 返回的 <code>depths</code>（形状 <code>[B,V,H,W]</code>，实际深度），
+        并以 <code>1/depth</code> 做可视化、按需保存 <code>.npy</code>
+        （<span class="filepath">src/model/model_wrapper.py:380-406, 476-526</span>）。
+        代码还支持对任意 context 视角数（例如 2、6、12）做一次前向，因为
+        <code>set_num_views</code> 会在每次前向更新 U-Net 的视角数。
+      </p>
+      <div class="callout legacy">
+        <div class="callout-title">当前快照中的深度指标/损失边界</div>
+        <span class="filepath">src/model/model_wrapper.py:800-805</span> 为 <code>abs_rel / rmse / a1</code>
+        初始化了 score 容器，但后续循环并未实际计算这些指标；本仓库 <code>src/loss</code> 只注册了
+        MSE 与 LPIPS，没有注册 GT 深度损失。因此本文不虚构 abs_rel/rmse/δ 的实现公式；
+        GT 深度微调属于 docs/03-model-zoo.md 描述的训练流程，推理侧可通过输出深度与 GT 自行评测。
+      </div>
+
+      <h3 id="eval-runtime">6.4 推理耗时与产物</h3>
+      <ul>
+        <li>
+          README.md 声明的设计指标：<strong>12 个输入视角、512×960 分辨率，在单张 A100 上 0.6 秒完成前馈重建</strong>
+          （“DepthSplat enables feed-forward reconstruction from 12 input views (512x960 resolutions) in 0.6 seconds on a single A100 GPU”）。
+          这是 README 的工程性能声明，不是本文从代码推导出的数字；实际耗时通过测试时的
+          <code>Benchmarker</code> 统计 encoder/decoder 调用时间并保存到 <code>benchmark.json</code> / <code>peak_memory.json</code>。
+        </li>
+        <li>
+          推理时 Gaussians 数量随 context 视角数线性增加：12 视角 × 512×960 ≈ 5.9M 个逐像素 Gaussian
+          （在权重与分辨率配置下实际以模型与内存为准），因此视频渲染脚本提供
+          <code>test.render_chunk_size=10</code> 把大量目标视角分块渲染
+          （<span class="filepath">src/model/model_wrapper.py:430-460</span>）。
+        </li>
+        <li>
+          可选输出：渲染 RGB 图像/视频、GT 与输入图像、深度可视化与 npy、Gaussians PLY（可通过 SuperSplat 等查看器查看）。
+          PLY 导出使用未旋转的 <code>scales/rotations</code> 字段，代码中明确注明该导出路径尚未旋转到世界空间
+          （<span class="filepath">src/model/encoder/common/gaussian_adapter.py:98-101</span>），使用时需注意。
+        </li>
+      </ul>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="index">
+      <h2><span class="num">7</span>模块索引表</h2>
+
+      <h3 id="index-table">7.1 源码 / 配置映射</h3>
+      <table>
+        <thead><tr><th>模块</th><th>源码路径</th><th>对应配置键</th><th>职责与关键点</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>数据读取</td>
+            <td><span class="filepath">src/dataset/dataset_re10k.py</span><br><span class="filepath">src/dataset/dataset_dl3dv.py</span></td>
+            <td><code>dataset.name</code>、<code>dataset.roots</code>、<code>dataset.image_shape</code>、<code>near/far</code></td>
+            <td>读取 chunk，归一化 K，w2c 取逆为 OpenCV C2W；数据增强与裁剪；返回 context/target</td>
+          </tr>
+          <tr>
+            <td>视角采样</td>
+            <td><span class="filepath">src/dataset/view_sampler/view_sampler_bounded.py</span><br><span class="filepath">view_sampler_bounded_v2.py</span><br><span class="filepath">view_sampler_evaluation.py</span></td>
+            <td><code>dataset.view_sampler.name</code>、<code>num_context_views</code>、<code>num_target_views</code>、gap/warm-up 项、<code>index_path</code></td>
+            <td>训练按轨迹间隔采样视角并支持 warm-up；评测从 JSON 索引取 context/target</td>
+          </tr>
+          <tr>
+            <td>Shims</td>
+            <td><span class="filepath">src/dataset/shims/augmentation_shim.py</span><br><span class="filepath">crop_shim.py</span><br><span class="filepath">patch_shim.py</span></td>
+            <td><code>dataset.augment</code>、<code>encoder.shim_patch_size</code>、<code>encoder.downscale_factor</code></td>
+            <td>水平翻转（同步变换外参）、中心裁剪与 K 修正、裁剪到 patch 整数倍</td>
+          </tr>
+          <tr>
+            <td>DataModule</td>
+            <td><span class="filepath">src/dataset/data_module.py</span></td>
+            <td><code>data_loader.{train,val,test}</code></td>
+            <td>构造 DataLoader、worker seed、ValidationWrapper；收集 encoder 的 data shim</td>
+          </tr>
+          <tr>
+            <td>Encoder 主类</td>
+            <td><span class="filepath">src/model/encoder/encoder_depthsplat.py</span></td>
+            <td><code>model.encoder</code>（depthsplat.yaml）</td>
+            <td>串联 MultiViewUniMatch、DPT 特征上采样、Gaussian regressor/head、GaussianAdapter；处理中间深度批次拼接</td>
+          </tr>
+          <tr>
+            <td>单目主干</td>
+            <td><span class="filepath">src/model/encoder/unimatch/mv_unimatch.py:79-85, 303-348</span></td>
+            <td><code>model.encoder.monodepth_vit_type</code>；权重 <code>checkpointing.pretrained_monodepth</code></td>
+            <td>DINOv2 ViT14（vits/vitb/vitl）；取 4 层中间特征并缩放到 /8（必要时上采样到 /4）</td>
+          </tr>
+          <tr>
+            <td>CNN 特征金字塔</td>
+            <td><span class="filepath">src/model/encoder/unimatch/backbone.py</span></td>
+            <td><code>num_scales</code>、<code>upsample_factor</code>、<code>lowest_feature_resolution</code></td>
+            <td>3 尺度特征（64/96/128 ch），按 lowest_feature_resolution 为 4 或 8 决定各层 stride</td>
+          </tr>
+          <tr>
+            <td>多视角 Transformer</td>
+            <td><span class="filepath">src/model/encoder/unimatch/mv_transformer.py</span><br><span class="filepath">utils.py</span>、<span class="filepath">position.py</span></td>
+            <td><code>multiview_trans_attn_split</code>（该键未在当前 <code>MultiViewUniMatch</code> 构造函数中接线；见 7.2）、<code>local_mv_match</code></td>
+            <td>6 层 Swin 窗口自注意/跨视角交叉注意；支持局部近邻选择；位置编码与窗口 split/merge</td>
+          </tr>
+          <tr>
+            <td>平面扫描匹配</td>
+            <td><span class="filepath">src/model/encoder/unimatch/matching.py</span></td>
+            <td>内部由 <code>num_depth_candidates</code>、<code>upsample_factor</code> 等驱动</td>
+            <td>按相对位姿与逆深度候选 warp 特征；grid_sample；对每个候选深度采样</td>
+          </tr>
+          <tr>
+            <td>深度 U-Net</td>
+            <td><span class="filepath">src/model/encoder/unimatch/ldm_unet/unet.py</span></td>
+            <td><code>depth_unet_channels</code>（仅部分键被传入）</td>
+            <td>残差 U-Net，跨视角联合 self-attention；每次前向更新视角数</td>
+          </tr>
+          <tr>
+            <td>DPT 融合头</td>
+            <td><span class="filepath">src/model/encoder/unimatch/dpt_head.py</span></td>
+            <td><code>upsample_factor</code>、<code>num_scales</code>、<code>return_feature</code></td>
+            <td>作为深度残差上采样器（输出 1 通道、末层零初始化）和全分辨率特征上采样器（输出 C_F 通道）</td>
+          </tr>
+          <tr>
+            <td>GaussianAdapter</td>
+            <td><span class="filepath">src/model/encoder/common/gaussian_adapter.py</span><br><span class="filepath">gaussians.py</span></td>
+            <td><code>model.encoder.gaussian_adapter.*</code>、<code>init_sh_input_img</code></td>
+            <td>scale/quaternion/SH/opacity 参数化、均值与协方差世界化、SH mask 与 RGB2SH 初始化</td>
+          </tr>
+          <tr>
+            <td>SH 旋转</td>
+            <td><span class="filepath">src/misc/sh_rotation.py</span></td>
+            <td>由 <code>sh_degree</code> 决定</td>
+            <td>用 e3nn Wigner D 将每阶 SH 系数从相机坐标旋转到世界坐标</td>
+          </tr>
+          <tr>
+            <td>CUDA Decoder</td>
+            <td><span class="filepath">src/model/decoder/decoder_splatting_cuda.py</span><br><span class="filepath">cuda_splatting.py</span></td>
+            <td><code>model.decoder.name=splatting_cuda</code>；<code>dataset.background_color</code></td>
+            <td>scale-invariant 预处理、FOV/投影矩阵、调用外部 GaussianRasterizer 渲染 RGB 与深度</td>
+          </tr>
+          <tr>
+            <td>损失</td>
+            <td><span class="filepath">src/loss/loss_mse.py</span><br><span class="filepath">loss_lpips.py</span><br><span class="filepath">src/loss/__init__.py</span></td>
+            <td><code>loss.mse.weight</code>、<code>loss.lpips.weight</code>、<code>loss.lpips.apply_after_step</code></td>
+            <td>MSE（可 L1/过滤大误差）与 VGG LPIPS；按名称注册与构造</td>
+          </tr>
+          <tr>
+            <td>训练/测试封装</td>
+            <td><span class="filepath">src/model/model_wrapper.py</span></td>
+            <td><code>optimizer</code>、<code>train</code>、<code>test</code>、<code>checkpointing</code></td>
+            <td>LightningModule：训练步中间深度拆分、AdamW 参数组/OneCycleLR、测试保存与指标计算</td>
+          </tr>
+          <tr>
+            <td>入口与 Hydra</td>
+            <td><span class="filepath">src/main.py</span><br><span class="filepath">config/main.yaml</span>、<span class="filepath">config/experiment/*.yaml</span></td>
+            <td><code>mode</code>、<code>+experiment</code>、<code>checkpointing.pretrained_*</code></td>
+            <td>配置组装、Trainer（GPU/DDP）、检查点按用途加载、训练/测试分支</td>
+          </tr>
+          <tr>
+            <td>指标</td>
+            <td><span class="filepath">src/evaluation/metrics.py</span></td>
+            <td>测试输出按 <code>test.compute_scores</code> 控制</td>
+            <td>PSNR、SSIM（skimage）、LPIPS（VGG）</td>
+          </tr>
+          <tr>
+            <td>几何工具</td>
+            <td><span class="filepath">src/geometry/projection.py</span><br><span class="filepath">epipolar_lines.py</span></td>
+            <td>无直接配置键</td>
+            <td>归一化投影/反投影、射线网格、FOV、射线相交、对极投影；编码器主要用 ray/投影，索引生成用射线重叠</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3 id="index-legacy">7.2 未接线配置与代码差异</h3>
+      <p>
+        以下内容在配置中声明或在旧版文件中保留，但在当前 camera-ready 前向路径中未被读取/调用。
+        列出它们是为了避免根据配置名误判实现：
+      </p>
+      <table>
+        <thead><tr><th>项</th><th>当前位置</th><th>实际情况</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><code>d_feature</code>、<code>gaussians_per_pixel</code></td>
+            <td><span class="filepath">config/model/encoder/depthsplat.yaml</span>、<code>EncoderDepthSplatCfg</code></td>
+            <td>未传给子模块；每像素固定 1 个 Gaussian，通道由 <code>d_sh</code> 与固定 2 个 offset 决定</td>
+          </tr>
+          <tr>
+            <td><code>costvolume_unet_*</code>、<code>depth_unet_feat_dim</code>、<code>depth_unet_attn_res</code>、<code>depth_unet_channel_mult</code></td>
+            <td><span class="filepath">config/experiment/*.yaml</span>、<code>EncoderDepthSplatCfg</code></td>
+            <td>未传给 <code>MultiViewUniMatch</code>；后者使用构造默认值（<code>unet_num_res_blocks=1</code>、<code>unet_attn_resolutions=[4]</code> 等）</td>
+          </tr>
+          <tr>
+            <td><code>unimatch_weights_path</code></td>
+            <td><span class="filepath">config/model/encoder/depthsplat.yaml</span></td>
+            <td>代码未读取；实际 UniMatch/depth 初始化通过 <code>checkpointing.pretrained_mvdepth</code> / <code>pretrained_depth</code> 加载</td>
+          </tr>
+          <tr>
+            <td><code>large_gaussian_head</code>、<code>color_large_unet</code>、<code>feature_upsampler_channels</code></td>
+            <td><span class="filepath">config/model/encoder/depthsplat.yaml</span></td>
+            <td>未参与当前 regressor/head 构造；特征通道由 <code>model_configs[monodepth_vit_type]["features"]</code> 决定</td>
+          </tr>
+          <tr>
+            <td><code>optimizer.warm_up_steps=2000</code></td>
+            <td><span class="filepath">config/main.yaml</span></td>
+            <td>字段存在但 <code>configure_optimizers</code> 未使用；实际用 OneCycleLR 的 <code>pct_start=0.01</code></td>
+          </tr>
+          <tr>
+            <td><code>get_scale_multiplier</code></td>
+            <td><span class="filepath">src/model/encoder/common/gaussian_adapter.py:104-115</span></td>
+            <td>辅助方法保留但当前前向未调用；尺度约束使用 softplus+clamp</td>
+          </tr>
+          <tr>
+            <td><code>densities</code> 变量</td>
+            <td><span class="filepath">src/model/encoder/encoder_depthsplat.py:245-273</span></td>
+            <td>由 <code>match_prob</code> 重排并复制，但后续未作为参数传入 <code>gaussian_adapter</code>；opacity 独立由 head 预测并 sigmoid</td>
+          </tr>
+          <tr>
+            <td>深度指标 <code>abs_rel/rmse/a1</code></td>
+            <td><span class="filepath">src/model/model_wrapper.py:800-805</span></td>
+            <td>仅初始化字典键，当前代码没有累计/计算这些深度指标</td>
+          </tr>
+          <tr>
+            <td><code>num_surfaces</code></td>
+            <td><span class="filepath">config/model/encoder/depthsplat.yaml</span></td>
+            <td>前向通过 <code>srf=self.cfg.num_surfaces</code> 重排，但 head 输出通道固定为 1 个表面的 37 维；默认 1 是实际使用值</td>
+          </tr>
+          <tr>
+            <td>显式 camera token / depth offset / uncertainty</td>
+            <td>—</td>
+            <td>当前代码没有这些模块：几何进入 warp、局部近邻与匹配置信度；均值深度不叠加 learned depth offset；softmax 分布没有显式方差输出</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <div class="callout-title">推荐阅读顺序</div>
+        想快速把握前向数据流：先读 2.1 与 4.2，再读 4.4 与 4.5；想理解训练目标：读 5.1–5.2；
+        想理解渲染为何可微：读 4.6；改配置或换数据时，先对照 7.2 和 2.5 的检查点加载规则。
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="refs">
+      <h2><span class="num">8</span>参考与文档依据</h2>
+      <ul>
+        <li>
+          <strong>论文</strong>：Haofei Xu et al., “DepthSplat: Connecting Gaussian Splatting and Depth”,
+          CVPR 2025, arXiv:2410.13862.
+        </li>
+        <li>
+          <strong>仓库文档</strong>：<span class="filepath">README.md</span>（核心思想、camera conventions、训练/推理命令、A100 0.6s 设计声明）、
+          <span class="filepath">docs/03-model-zoo.md</span>（模型参数规模与深度模型微调流程）、
+          <span class="filepath">docs/01-user-manual.md</span>、<span class="filepath">docs/03-model-zoo.md</span>。
+        </li>
+        <li>
+          <strong>关键代码</strong>：
+          <span class="filepath">src/model/encoder/encoder_depthsplat.py</span>、
+          <span class="filepath">src/model/encoder/unimatch/mv_unimatch.py</span>、
+          <span class="filepath">matching.py</span>、<span class="filepath">mv_transformer.py</span>、
+          <span class="filepath">dpt_head.py</span>、<span class="filepath">ldm_unet/unet.py</span>、
+          <span class="filepath">src/model/encoder/common/gaussian_adapter.py</span>、
+          <span class="filepath">gaussians.py</span>、<span class="filepath">src/misc/sh_rotation.py</span>、
+          <span class="filepath">src/model/decoder/cuda_splatting.py</span>、
+          <span class="filepath">src/geometry/projection.py</span>、<span class="filepath">src/geometry/epipolar_lines.py</span>、
+          <span class="filepath">src/loss/</span>、<span class="filepath">src/evaluation/metrics.py</span>、
+          <span class="filepath">src/model/model_wrapper.py</span>、<span class="filepath">src/main.py</span>。
+        </li>
+      </ul>
+      <div class="offline-note" id="offlineNote" hidden>
+        <strong>公式渲染提示：</strong>当前页面未能加载 MathJax（可能处于离线环境或 CDN 被屏蔽）。
+        页面正文中的 <code>\( ... \)</code> / <code>\[ ... \]</code> 是原始 TeX 源码，仍可阅读；
+        连网后刷新页面即可由 MathJax 自动排版。MathJax 脚本地址：
+        <code>https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js</code>。
+      </div>
+      <noscript>
+        <div class="offline-note">
+          JavaScript 未启用：MathJax 无法排版，公式以原始 TeX 源码形式显示。
+        </div>
+      </noscript>
+    </section>
+
+  </main>
+</div>
+
+<footer class="footer">
+  <div class="box">
+    <p><strong>DepthSplat 架构与算法文档</strong> · 面向当前仓库代码（CVPR 2025 camera-ready 简化版）。</p>
+    <p>
+      公式均由源代码推导并与文件/行号交叉核对；文中不含未经验证的实验结果数字。
+      渲染公式中的 CUDA 光栅化（EWA 2D 投影、alpha 合成）由外部包 <code>diff_gaussian_rasterization</code> 实现，
+      本文按标准 3DGS 定义说明，并标注了仓库传入的接口参数。
+    </p>
+    <p>
+      验证方式：静态检查 HTML 标签配对、TeX 定界符配对、数学环境中无裸 <code>&lt;</code> 且无占位符；
+      未在无 GPU 环境执行模型前向或浏览器截图。若离线，公式回退为原始 TeX。
+    </p>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var note = document.getElementById('offlineNote');
+    if (!note) return;
+    var settled = false;
+    function show() {
+      if (!settled) note.hidden = false;
+    }
+    function hide() {
+      settled = true;
+      note.hidden = true;
+    }
+    // If MathJax is loaded and its startup promise resolves, typesetting is done.
+    function watchMathJax() {
+      if (window.MathJax && window.MathJax.startup && window.MathJax.startup.promise) {
+        window.MathJax.startup.promise.then(hide).catch(show);
+      } else {
+        show();
+      }
+    }
+    window.addEventListener('load', function () {
+      setTimeout(watchMathJax, 200);
+    });
+    // Fallback if the async CDN script never fires load (e.g. blocked network).
+    setTimeout(show, 5000);
+  })();
+</script>
+</body>
+</html>

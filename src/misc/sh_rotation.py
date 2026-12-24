@@ -1,4 +1,5 @@
 from math import isqrt
+from typing import Any, cast
 
 import torch
 from e3nn.o3 import matrix_to_angles, wigner_D
@@ -59,13 +60,13 @@ if __name__ == "__main__":
         # Set the aspect ratio to 1 so our sphere looks spherical
         fig = plt.figure(figsize=plt.figaspect(1.0))
         ax = fig.add_subplot(111, projection="3d")
-        ax.plot_surface(
+        cast(Any, ax).plot_surface(
             x.cpu().numpy(),
             y.cpu().numpy(),
             z.cpu().numpy(),
             rstride=1,
             cstride=1,
-            facecolors=cm.seismic(result.cpu().numpy()),
+            facecolors=cm.seismic(result.cpu().numpy()),  # ty: ignore[missing-attribute]
         )
         # Turn off the axis planes
         ax.set_axis_off()
@@ -73,9 +74,7 @@ if __name__ == "__main__":
         plt.savefig(path)
 
     for i, angle in enumerate(torch.linspace(0, 2 * torch.pi, 30)):
-        rotation = torch.tensor(
-            R.from_euler("x", angle.item()).as_matrix(), device=device
-        )
+        rotation = torch.tensor(R.from_euler("x", angle.item()).as_matrix(), device=device)
         plot_sh(rotate_sh(coefficients, rotation), Path(f"sh_rotation/{i:0>3}.png"))
 
     print("Done!")

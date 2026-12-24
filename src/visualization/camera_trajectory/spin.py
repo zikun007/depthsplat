@@ -29,9 +29,9 @@ def generate_spin(
 
     # Generate the transformation for the elevation.
     deg_elevation = np.deg2rad(elevation)
-    elevation = R.from_rotvec(np.array([deg_elevation, 0, 0], dtype=np.float32))
-    elevation = torch.tensor(elevation.as_matrix())
+    elevation_rotation = R.from_rotvec(np.array([deg_elevation, 0, 0], dtype=np.float32))
+    elevation_matrix = torch.tensor(elevation_rotation.as_matrix())
     tf_elevation = torch.eye(4, dtype=torch.float32, device=device)
-    tf_elevation[:3, :3] = elevation
+    tf_elevation[:3, :3] = elevation_matrix
 
     return tf_azimuth @ tf_elevation @ tf_translation

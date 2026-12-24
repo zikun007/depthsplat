@@ -2,8 +2,8 @@
 https://github.com/google/dynibar/blob/main/ibrnet/data_loaders/llff_data_utils.py
 """
 
-import numpy as np
 import cv2
+import numpy as np
 
 
 def render_stabilization_path(poses, k_size=45):
@@ -16,11 +16,7 @@ def render_stabilization_path(poses, k_size=45):
     input_poses = []
 
     for i in range(num_frames):
-        input_poses.append(
-            np.concatenate(
-                [poses[i, :3, 0:1], poses[i, :3, 1:2], poses[i, :3, 3:4]], axis=-1
-            )
-        )
+        input_poses.append(np.concatenate([poses[i, :3, 0:1], poses[i, :3, 1:2], poses[i, :3, 3:4]], axis=-1))
 
     input_poses = np.array(input_poses)
 

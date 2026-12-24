@@ -12,9 +12,7 @@ if __name__ == "__main__":
         stage = DATASET_PATH / stage
 
         index = {}
-        for chunk_path in tqdm(
-            sorted(list(stage.iterdir())), desc=f"Indexing {stage.name}"
-        ):
+        for chunk_path in tqdm(sorted(stage.iterdir()), desc=f"Indexing {stage.name}"):
             if chunk_path.suffix == ".torch":
                 chunk = torch.load(chunk_path)
                 for example in chunk:

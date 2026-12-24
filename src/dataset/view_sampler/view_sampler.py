@@ -1,5 +1,4 @@
 from abc import ABC, abstractmethod
-from typing import Generic, TypeVar
 
 import torch
 from jaxtyping import Float, Int64
@@ -8,10 +7,8 @@ from torch import Tensor
 from ...misc.step_tracker import StepTracker
 from ..types import Stage
 
-T = TypeVar("T")
 
-
-class ViewSampler(ABC, Generic[T]):
+class ViewSampler[T](ABC):
     cfg: T
     stage: Stage
     is_overfitting: bool
@@ -39,6 +36,7 @@ class ViewSampler(ABC, Generic[T]):
         extrinsics: Float[Tensor, "view 4 4"],
         intrinsics: Float[Tensor, "view 3 3"],
         device: torch.device = torch.device("cpu"),
+        *args,
         **kwargs,
     ) -> tuple[
         Int64[Tensor, " context_view"],  # indices for context views

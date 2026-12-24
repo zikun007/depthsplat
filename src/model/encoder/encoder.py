@@ -1,15 +1,12 @@
 from abc import ABC, abstractmethod
-from typing import Generic, TypeVar
+from typing import Any
 
 from torch import nn
 
-from ...dataset.types import BatchedViews, DataShim
-from ..types import Gaussians
-
-T = TypeVar("T")
+from ...dataset.types import DataShim
 
 
-class Encoder(nn.Module, ABC, Generic[T]):
+class Encoder[T](nn.Module, ABC):
     cfg: T
 
     def __init__(self, cfg: T) -> None:
@@ -17,11 +14,7 @@ class Encoder(nn.Module, ABC, Generic[T]):
         self.cfg = cfg
 
     @abstractmethod
-    def forward(
-        self,
-        context: BatchedViews,
-        deterministic: bool,
-    ) -> Gaussians:
+    def forward(self, context: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
         pass
 
     def get_data_shim(self) -> DataShim:

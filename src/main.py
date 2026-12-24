@@ -1,7 +1,7 @@
-import os
-from pathlib import Path
-import warnings
 import copy
+import os
+import warnings
+from pathlib import Path
 
 import hydra
 import torch
@@ -9,29 +9,27 @@ import wandb
 from colorama import Fore
 from jaxtyping import install_import_hook
 from omegaconf import DictConfig, OmegaConf
-from pytorch_lightning import Trainer
+from pytorch_lightning import Callback, Trainer
 from pytorch_lightning.callbacks import (
     LearningRateMonitor,
     ModelCheckpoint,
 )
 from pytorch_lightning.loggers.wandb import WandbLogger
-
 from pytorch_lightning.plugins.environments import LightningEnvironment
-
 
 # Configure beartype and jaxtyping.
 with install_import_hook(
-    ("src",),
-    ("beartype", "beartype"),
+    ["src"],
+    "beartype.beartype",
 ):
     from src.config import load_typed_root_config
     from src.dataset.data_module import DataModule
     from src.global_cfg import set_cfg
     from src.loss import get_losses
     from src.misc.LocalLogger import LocalLogger
+    from src.misc.resume_ckpt import find_latest_ckpt
     from src.misc.step_tracker import StepTracker
     from src.misc.wandb_tools import update_checkpoint_path
-    from src.misc.resume_ckpt import find_latest_ckpt
     from src.model.decoder import get_decoder
     from src.model.encoder import get_encoder
     from src.model.model_wrapper import ModelWrapper
@@ -74,7 +72,7 @@ def train(cfg_dict: DictConfig):
     # Set up the output directory.
     if cfg_dict.output_dir is None:
         output_dir = Path(
-            hydra.core.hydra_config.HydraConfig.get()["runtime"]["output_dir"]
+            hydra.core.hydra_config.HydraConfig.get()["runtime"]["output_dir"]  # ty: ignore[possibly-missing-submodule]
         )
     else:  # for resuming
         output_dir = Path(cfg_dict.output_dir)
@@ -82,12 +80,11 @@ def train(cfg_dict: DictConfig):
     print(cyan(f"Saving outputs to {output_dir}."))
 
     # Set up logging with wandb.
-    callbacks = []
+    callbacks: list[Callback] = []
     if cfg_dict.wandb.mode != "disabled" and cfg.mode == "train":
         wandb_extra_kwargs = {}
         if cfg_dict.wandb.id is not None:
-            wandb_extra_kwargs.update({'id': cfg_dict.wandb.id,
-                                       'resume': "must"})
+            wandb_extra_kwargs.update({"id": cfg_dict.wandb.id, "resume": "must"})
         logger = WandbLogger(
             entity=cfg_dict.wandb.entity,
             project=cfg_dict.wandb.project,
@@ -97,7 +94,7 @@ def train(cfg_dict: DictConfig):
             log_model=False,
             save_dir=output_dir,
             config=OmegaConf.to_container(cfg_dict),
-            **wandb_extra_kwargs,
+            **wandb_extra_kwargs,  # ty: ignore[invalid-argument-type]
         )
         callbacks.append(LearningRateMonitor("step", True))
 
@@ -117,15 +114,17 @@ def train(cfg_dict: DictConfig):
         )
     )
     for cb in callbacks:
-        cb.CHECKPOINT_EQUALS_CHAR = '_'
+        # ModelCheckpoint uses this class attribute to build checkpoint filenames.
+        if hasattr(cb, "CHECKPOINT_EQUALS_CHAR"):
+            cb.CHECKPOINT_EQUALS_CHAR = "_"  # ty: ignore[invalid-assignment]
 
     # Prepare the checkpoint for loading.
     if cfg.checkpointing.resume:
-        if not os.path.exists(output_dir / 'checkpoints'):
+        if not os.path.exists(output_dir / "checkpoints"):
             checkpoint_path = None
         else:
-            checkpoint_path = find_latest_ckpt(output_dir / 'checkpoints')
-            print(f'resume from {checkpoint_path}')
+            checkpoint_path = find_latest_ckpt(output_dir / "checkpoints")
+            print(f"resume from {checkpoint_path}")
     else:
         checkpoint_path = update_checkpoint_path(cfg.checkpointing.load, cfg.wandb)
 
@@ -137,7 +136,7 @@ def train(cfg_dict: DictConfig):
         accelerator="gpu",
         logger=logger,
         devices=torch.cuda.device_count(),
-        strategy='ddp' if torch.cuda.device_count() > 1 else "auto",
+        strategy="ddp" if torch.cuda.device_count() > 1 else "auto",
         callbacks=callbacks,
         val_check_interval=cfg.trainer.val_check_interval,
         enable_progress_bar=cfg.mode == "test",
@@ -160,9 +159,7 @@ def train(cfg_dict: DictConfig):
         get_decoder(cfg.model.decoder, cfg.dataset),
         get_losses(cfg.loss),
         step_tracker,
-        eval_data_cfg=(
-            None if eval_cfg is None else eval_cfg.dataset
-        ),
+        eval_data_cfg=(None if eval_cfg is None else eval_cfg.dataset),
     )
     data_module = DataModule(
         cfg.dataset,
@@ -182,80 +179,56 @@ def train(cfg_dict: DictConfig):
         # only load monodepth
         if cfg.checkpointing.pretrained_monodepth is not None:
             strict_load = False
-            pretrained_model = torch.load(cfg.checkpointing.pretrained_monodepth, map_location='cpu')
-            if 'state_dict' in pretrained_model:
-                pretrained_model = pretrained_model['state_dict']
+            pretrained_model = torch.load(cfg.checkpointing.pretrained_monodepth, map_location="cpu")
+            if "state_dict" in pretrained_model:
+                pretrained_model = pretrained_model["state_dict"]
 
             model_wrapper.encoder.depth_predictor.load_state_dict(pretrained_model, strict=strict_load)
-            print(
-                cyan(
-                    f"Loaded pretrained monodepth: {cfg.checkpointing.pretrained_monodepth}"
-                )
-            )
+            print(cyan(f"Loaded pretrained monodepth: {cfg.checkpointing.pretrained_monodepth}"))
 
         # load pretrained mvdepth
         if cfg.checkpointing.pretrained_mvdepth is not None:
-            pretrained_model = torch.load(cfg.checkpointing.pretrained_mvdepth, map_location='cpu')['model']
+            pretrained_model = torch.load(cfg.checkpointing.pretrained_mvdepth, map_location="cpu")["model"]
 
             model_wrapper.encoder.depth_predictor.load_state_dict(pretrained_model, strict=False)
-            print(
-                cyan(
-                    f"Loaded pretrained mvdepth: {cfg.checkpointing.pretrained_mvdepth}"
-                )
-            )
-        
+            print(cyan(f"Loaded pretrained mvdepth: {cfg.checkpointing.pretrained_mvdepth}"))
+
         # load full model
         if cfg.checkpointing.pretrained_model is not None:
-            pretrained_model = torch.load(cfg.checkpointing.pretrained_model, map_location='cpu')
-            if 'state_dict' in pretrained_model:
-                pretrained_model = pretrained_model['state_dict']
+            pretrained_model = torch.load(cfg.checkpointing.pretrained_model, map_location="cpu")
+            if "state_dict" in pretrained_model:
+                pretrained_model = pretrained_model["state_dict"]
 
             model_wrapper.load_state_dict(pretrained_model, strict=strict_load)
-            print(
-                cyan(
-                    f"Loaded pretrained weights: {cfg.checkpointing.pretrained_model}"
-                )
-            )
+            print(cyan(f"Loaded pretrained weights: {cfg.checkpointing.pretrained_model}"))
 
         # load pretrained depth
         if cfg.checkpointing.pretrained_depth is not None:
-            pretrained_model = torch.load(cfg.checkpointing.pretrained_depth, map_location='cpu')['model']
+            pretrained_model = torch.load(cfg.checkpointing.pretrained_depth, map_location="cpu")["model"]
 
             strict_load = True
             model_wrapper.encoder.depth_predictor.load_state_dict(pretrained_model, strict=strict_load)
-            print(
-                cyan(
-                    f"Loaded pretrained depth: {cfg.checkpointing.pretrained_depth}"
-                )
-            )
-            
+            print(cyan(f"Loaded pretrained depth: {cfg.checkpointing.pretrained_depth}"))
+
         trainer.fit(model_wrapper, datamodule=data_module, ckpt_path=checkpoint_path)
     else:
         # load full model
         if cfg.checkpointing.pretrained_model is not None:
-            pretrained_model = torch.load(cfg.checkpointing.pretrained_model, map_location='cpu')
-            if 'state_dict' in pretrained_model:
-                pretrained_model = pretrained_model['state_dict']
+            pretrained_model = torch.load(cfg.checkpointing.pretrained_model, map_location="cpu")
+            if "state_dict" in pretrained_model:
+                pretrained_model = pretrained_model["state_dict"]
 
             model_wrapper.load_state_dict(pretrained_model, strict=strict_load)
-            print(
-                cyan(
-                    f"Loaded pretrained weights: {cfg.checkpointing.pretrained_model}"
-                )
-            )
+            print(cyan(f"Loaded pretrained weights: {cfg.checkpointing.pretrained_model}"))
 
         # load pretrained depth model only
         if cfg.checkpointing.pretrained_depth is not None:
-            pretrained_model = torch.load(cfg.checkpointing.pretrained_depth, map_location='cpu')['model']
+            pretrained_model = torch.load(cfg.checkpointing.pretrained_depth, map_location="cpu")["model"]
 
             strict_load = True
             model_wrapper.encoder.depth_predictor.load_state_dict(pretrained_model, strict=strict_load)
-            print(
-                cyan(
-                    f"Loaded pretrained depth: {cfg.checkpointing.pretrained_depth}"
-                )
-            )
-            
+            print(cyan(f"Loaded pretrained depth: {cfg.checkpointing.pretrained_depth}"))
+
         trainer.test(
             model_wrapper,
             datamodule=data_module,
@@ -265,6 +238,6 @@ def train(cfg_dict: DictConfig):
 
 if __name__ == "__main__":
     warnings.filterwarnings("ignore")
-    torch.set_float32_matmul_precision('high')
+    torch.set_float32_matmul_precision("high")
 
     train()

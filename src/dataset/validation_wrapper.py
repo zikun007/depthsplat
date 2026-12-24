@@ -1,4 +1,5 @@
-from typing import Iterator, Optional
+from collections.abc import Iterator, Sized
+from typing import cast
 
 import torch
 from torch.utils.data import Dataset, IterableDataset
@@ -10,7 +11,7 @@ class ValidationWrapper(Dataset):
     """
 
     dataset: Dataset
-    dataset_iterator: Optional[Iterator]
+    dataset_iterator: Iterator | None
     length: int
 
     def __init__(self, dataset: Dataset, length: int) -> None:
@@ -28,5 +29,5 @@ class ValidationWrapper(Dataset):
                 self.dataset_iterator = iter(self.dataset)
             return next(self.dataset_iterator)
 
-        random_index = torch.randint(0, len(self.dataset), tuple())
+        random_index = torch.randint(0, len(cast(Sized, self.dataset)), ())
         return self.dataset[random_index.item()]

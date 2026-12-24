@@ -61,9 +61,7 @@ class DecoderSplattingCUDA(Decoder[DecoderSplattingCUDACfg]):
             color,
             None
             if depth_mode is None
-            else self.render_depth(
-                gaussians, extrinsics, intrinsics, near, far, image_shape, depth_mode
-            ),
+            else self.render_depth(gaussians, extrinsics, intrinsics, near, far, image_shape, depth_mode),
         )
 
     def render_depth(

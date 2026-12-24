@@ -47,6 +47,6 @@ def compute_ssim(
             channel_axis=0,
             data_range=1.0,
         )
-        for gt, hat in zip(ground_truth, predicted)
+        for gt, hat in zip(ground_truth, predicted, strict=True)
     ]
     return torch.tensor(ssim, dtype=predicted.dtype, device=predicted.device)

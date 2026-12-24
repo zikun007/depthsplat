@@ -74,19 +74,25 @@ class ViewSamplerBounded(ViewSampler[ViewSamplerBoundedCfg]):
 
         if max_gap < min_gap:
             raise ValueError("Example does not have enough frames!")
-        context_gap = torch.randint(
-            min_gap,
-            max_gap + 1,
-            size=tuple(),
-            device=device,
-        ).item()
+        context_gap = int(
+            torch.randint(
+                min_gap,
+                max_gap + 1,
+                size=(),
+                device=device,
+            ).item()
+        )
 
         # Pick the left and right context indices.
-        index_context_left = torch.randint(
-            num_views if self.cameras_are_circular else num_views - context_gap,
-            size=tuple(),
-            device=device,
-        ).item()
+        high = num_views if self.cameras_are_circular else num_views - context_gap
+        index_context_left = int(
+            torch.randint(
+                0,
+                int(high),
+                size=(),
+                device=device,
+            ).item()
+        )
         if self.stage == "test":
             index_context_left = index_context_left * 0
         index_context_right = index_context_left + context_gap
@@ -107,8 +113,14 @@ class ViewSamplerBounded(ViewSampler[ViewSamplerBoundedCfg]):
         else:
             # When training or validating (visualizing), pick at random.
             index_target = torch.randint(
-                index_context_left + self.cfg.min_distance_to_context_views,
-                index_context_right + 1 - self.cfg.min_distance_to_context_views,
+                min(
+                    index_context_left + self.cfg.min_distance_to_context_views,
+                    index_context_right + 1 - self.cfg.min_distance_to_context_views,
+                ),
+                max(
+                    index_context_left + self.cfg.min_distance_to_context_views,
+                    index_context_right + 1 - self.cfg.min_distance_to_context_views,
+                ),
                 size=(self.cfg.num_target_views,),
                 device=device,
             )

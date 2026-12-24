@@ -36,9 +36,4 @@ def build_covariance(
 ) -> Float[Tensor, "*batch 3 3"]:
     scale = scale.diag_embed()
     rotation = quaternion_to_matrix(rotation_xyzw)
-    return (
-        rotation
-        @ scale
-        @ rearrange(scale, "... i j -> ... j i")
-        @ rearrange(rotation, "... i j -> ... j i")
-    )
+    return rotation @ scale @ rearrange(scale, "... i j -> ... j i") @ rearrange(rotation, "... i j -> ... j i")

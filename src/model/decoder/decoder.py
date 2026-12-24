@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Generic, Literal, TypeVar
+from typing import Literal
 
 from jaxtyping import Float
 from torch import Tensor, nn
@@ -22,10 +22,7 @@ class DecoderOutput:
     depth: Float[Tensor, "batch view height width"] | None
 
 
-T = TypeVar("T")
-
-
-class Decoder(nn.Module, ABC, Generic[T]):
+class Decoder[T](nn.Module, ABC):
     cfg: T
     dataset_cfg: DatasetCfg
 

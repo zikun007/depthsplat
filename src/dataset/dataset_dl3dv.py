@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from io import BytesIO
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Literal, cast
 
 import torch
 import torchvision.transforms as tf
@@ -12,13 +12,12 @@ from jaxtyping import Float, UInt8
 from PIL import Image
 from torch import Tensor
 from torch.utils.data import IterableDataset
-import numpy as np
 
 from ..geometry.projection import get_fov
 from .dataset import DatasetCfgCommon
 from .shims.augmentation_shim import apply_augmentation_shim
 from .shims.crop_shim import apply_crop_shim
-from .types import Stage
+from .types import BatchedExample, Stage
 from .view_sampler import ViewSampler
 
 
@@ -45,10 +44,10 @@ class DatasetDL3DVCfg(DatasetCfgCommon):
     min_views: int = 0
     max_views: int = 0
     highres: bool = False
-    sort_target_index: Optional[bool] = False
-    overfit_max_views: Optional[int] = None
-    sort_context_index: Optional[bool] = False
-    use_index_to_load_chunk: Optional[bool] = False
+    sort_target_index: bool | None = False
+    overfit_max_views: int | None = None
+    sort_context_index: bool | None = False
+    use_index_to_load_chunk: bool | None = False
 
 
 class DatasetDL3DV(IterableDataset):
@@ -68,7 +67,7 @@ class DatasetDL3DV(IterableDataset):
         view_sampler: ViewSampler,
     ) -> None:
         super().__init__()
-        
+
         self.cfg = cfg
         self.stage = stage
         self.view_sampler = view_sampler
@@ -80,16 +79,14 @@ class DatasetDL3DV(IterableDataset):
 
         # Collect chunks.
         self.chunks = []
-        for i, root in enumerate(cfg.roots):
+        for root in cfg.roots:
             root = root / self.data_stage
             if self.cfg.use_index_to_load_chunk:
-                with open(root / "index.json", "r") as f:
+                with open(root / "index.json") as f:
                     json_dict = json.load(f)
-                root_chunks = sorted(list(set(json_dict.values())))
+                root_chunks = sorted(set(json_dict.values()))
             else:
-                root_chunks = sorted(
-                    [path for path in root.iterdir() if path.suffix == ".torch"]
-                )
+                root_chunks = sorted([path for path in root.iterdir() if path.suffix == ".torch"])
 
             self.chunks.extend(root_chunks)
         if self.cfg.overfit_to_scene is not None:
@@ -125,8 +122,7 @@ class DatasetDL3DV(IterableDataset):
             chunk = torch.load(chunk_path)
 
             if self.cfg.overfit_to_scene is not None:
-                item = [x for x in chunk if x["key"]
-                        == self.cfg.overfit_to_scene]
+                item = [x for x in chunk if x["key"] == self.cfg.overfit_to_scene]
                 assert len(item) == 1
                 if self.stage == "test":
                     chunk = item
@@ -136,11 +132,7 @@ class DatasetDL3DV(IterableDataset):
             if self.stage in (("train", "val") if self.cfg.shuffle_val else ("train")):
                 chunk = self.shuffle(chunk)
 
-            times_per_scene = (
-                self.cfg.test_times_per_scene
-                if self.stage == "test"
-                else self.cfg.train_times_per_scene
-            )
+            times_per_scene = self.cfg.test_times_per_scene if self.stage == "test" else self.cfg.train_times_per_scene
 
             for run_idx in range(int(times_per_scene * len(chunk))):
                 example = chunk[run_idx // times_per_scene]
@@ -150,14 +142,12 @@ class DatasetDL3DV(IterableDataset):
                 scene = example["key"]
 
                 try:
-                    extra_kwargs = {}
+                    extra_kwargs: dict[str, int] = {}
                     if self.cfg.overfit_to_scene is not None and self.stage != "test":
                         extra_kwargs.update(
                             {
                                 "max_num_views": (
-                                    148
-                                    if self.cfg.overfit_max_views is None
-                                    else self.cfg.overfit_max_views
+                                    148 if self.cfg.overfit_max_views is None else self.cfg.overfit_max_views
                                 )
                             }
                         )
@@ -168,41 +158,15 @@ class DatasetDL3DV(IterableDataset):
                         intrinsics,
                         min_context_views=self.cfg.min_views,
                         max_context_views=self.cfg.max_views,
-                        **extra_kwargs,
+                        **extra_kwargs,  # ty: ignore[invalid-argument-type]
                     )
                     if isinstance(out_data, tuple):
                         context_indices, target_indices = out_data[:2]
-                        c_list = [
-                            (
-                                context_indices.sort()[0]
-                                if self.cfg.sort_context_index
-                                else context_indices
-                            )
-                        ]
-                        t_list = [
-                            (
-                                target_indices.sort()[0]
-                                if self.cfg.sort_target_index
-                                else target_indices
-                            )
-                        ]
+                        c_list = [(context_indices.sort()[0] if self.cfg.sort_context_index else context_indices)]
+                        t_list = [(target_indices.sort()[0] if self.cfg.sort_target_index else target_indices)]
                     if isinstance(out_data, list):
-                        c_list = [
-                            (
-                                a.context.sort()[0]
-                                if self.cfg.sort_context_index
-                                else a.context
-                            )
-                            for a in out_data
-                        ]
-                        t_list = [
-                            (
-                                a.target.sort()[0]
-                                if self.cfg.sort_target_index
-                                else a.target
-                            )
-                            for a in out_data
-                        ]
+                        c_list = [(a.context.sort()[0] if self.cfg.sort_context_index else a.context) for a in out_data]
+                        t_list = [(a.target.sort()[0] if self.cfg.sort_target_index else a.target) for a in out_data]
 
                 except ValueError:
                     # Skip because the example doesn't have enough frames.
@@ -212,11 +176,9 @@ class DatasetDL3DV(IterableDataset):
                 if (get_fov(intrinsics).rad2deg() > self.cfg.max_fov).any():
                     continue
 
-                for context_indices, target_indices in zip(c_list, t_list):
+                for context_indices, target_indices in zip(c_list, t_list, strict=True):
                     # Load the images.
-                    context_images = [
-                        example["images"][index.item()] for index in context_indices
-                    ]
+                    context_images = [example["images"][index.item()] for index in context_indices]
 
                     try:
                         context_images = self.convert_images(context_images)
@@ -224,9 +186,7 @@ class DatasetDL3DV(IterableDataset):
                         # some data might be corrupted
                         continue
 
-                    target_images = [
-                        example["images"][index.item()] for index in target_indices
-                    ]
+                    target_images = [example["images"][index.item()] for index in target_indices]
 
                     try:
                         target_images = self.convert_images(target_images)
@@ -235,16 +195,15 @@ class DatasetDL3DV(IterableDataset):
                         continue
 
                     # Skip the example if the images don't have the right shape.
-                    expected_shape = tuple(
-                        [3, *self.cfg.ori_image_shape]
+                    expected_shape = (
+                        3,
+                        *self.cfg.ori_image_shape,
                     )  # (3, 270, 480) or (3, 540, 960)
 
                     context_image_invalid = context_images.shape[1:] != expected_shape
                     target_image_invalid = target_images.shape[1:] != expected_shape
 
-                    if self.cfg.skip_bad_shape and (
-                        context_image_invalid or target_image_invalid
-                    ):
+                    if self.cfg.skip_bad_shape and (context_image_invalid or target_image_invalid):
                         print(
                             f"Skipped bad example {example['key']}. Context shape was "
                             f"{context_images.shape}, target shape was "
@@ -271,44 +230,47 @@ class DatasetDL3DV(IterableDataset):
                         # print('extremely large camera translation')
                         continue
 
-                    if not torch.allclose(torch.det(extrinsics[context_indices][:, :3, :3]), torch.det(extrinsics[context_indices][:, :3, :3]).new_tensor(1)):
+                    if not torch.allclose(
+                        torch.det(extrinsics[context_indices][:, :3, :3]),
+                        torch.det(extrinsics[context_indices][:, :3, :3]).new_tensor(1),
+                    ):
                         # print('invalid extrinsics')
                         continue
-                    if not torch.allclose(torch.det(extrinsics[target_indices][:, :3, :3]), torch.det(extrinsics[target_indices][:, :3, :3]).new_tensor(1)):
+                    if not torch.allclose(
+                        torch.det(extrinsics[target_indices][:, :3, :3]),
+                        torch.det(extrinsics[target_indices][:, :3, :3]).new_tensor(1),
+                    ):
                         # print('invalid extrinsics')
                         continue
 
                     nf_scale = 1.0
-                    example_out = {
+                    example_out: BatchedExample = {
                         "context": {
                             "extrinsics": extrinsics[context_indices],
                             "intrinsics": intrinsics[context_indices],
                             "image": context_images,
-                            "near": self.get_bound("near", len(context_indices))
-                            / nf_scale,
-                            "far": self.get_bound("far", len(context_indices))
-                            / nf_scale,
+                            "near": self.get_bound("near", len(context_indices)) / nf_scale,
+                            "far": self.get_bound("far", len(context_indices)) / nf_scale,
                             "index": context_indices,
                         },
                         "target": {
                             "extrinsics": extrinsics[target_indices],
                             "intrinsics": intrinsics[target_indices],
                             "image": target_images,
-                            "near": self.get_bound("near", len(target_indices))
-                            / nf_scale,
-                            "far": self.get_bound("far", len(target_indices))
-                            / nf_scale,
+                            "near": self.get_bound("near", len(target_indices)) / nf_scale,
+                            "far": self.get_bound("far", len(target_indices)) / nf_scale,
                             "index": target_indices,
                         },
                         "scene": scene,
                     }
 
                     if self.stage == "train" and self.cfg.augment:
-                        example_out = apply_augmentation_shim(example_out)
+                        example_out = cast(BatchedExample, apply_augmentation_shim(example_out))
                     if self.cfg.image_shape == list(context_images.shape[2:]):
                         yield example_out
                     else:
-                        yield apply_crop_shim(example_out, tuple(self.cfg.image_shape))
+                        shape = (self.cfg.image_shape[0], self.cfg.image_shape[1])
+                        yield apply_crop_shim(example_out, shape)
 
     def convert_poses(
         self,
@@ -329,8 +291,7 @@ class DatasetDL3DV(IterableDataset):
         intrinsics[:, 1, 2] = cy
 
         # Convert the extrinsics to a 4x4 OpenCV-style C2W matrix.
-        w2c = repeat(torch.eye(4, dtype=torch.float32),
-                     "h w -> b h w", b=b).clone()
+        w2c = repeat(torch.eye(4, dtype=torch.float32), "h w -> b h w", b=b).clone()
         w2c[:, :3] = rearrange(poses[:, 6:], "b (h w) -> b h w", h=3, w=4)
         return w2c.inverse(), intrinsics
 
@@ -367,15 +328,14 @@ class DatasetDL3DV(IterableDataset):
         if self.cfg.overfit_to_scene is not None:
             data_stages = ("test", "train")
         for data_stage in data_stages:
-            for i, root in enumerate(self.cfg.roots):
+            for root in self.cfg.roots:
                 if not (root / data_stage).is_dir():
                     continue
 
                 # Load the root's index.
                 with (root / data_stage / "index.json").open("r") as f:
                     index = json.load(f)
-                index = {k: Path(root / data_stage / v)
-                         for k, v in index.items()}
+                index = {k: Path(root / data_stage / v) for k, v in index.items()}
 
                 # The constituent datasets should have unique keys.
                 assert not (set(merged_index.keys()) & set(index.keys()))
@@ -385,7 +345,7 @@ class DatasetDL3DV(IterableDataset):
         return merged_index
 
     def __len__(self) -> int:
-        if self.stage in ['train', 'test']:
+        if self.stage in ["train", "test"]:
             return (
                 min(
                     len(self.index.keys()) * self.cfg.test_times_per_scene,
@@ -394,8 +354,6 @@ class DatasetDL3DV(IterableDataset):
                 if self.stage == "test" and self.cfg.test_len > 0
                 else len(self.index.keys()) * self.cfg.train_times_per_scene
             )
-        else:
-            # set a very large value here to ensure the validation keep going
-            # and do not exhaust; it will be wrap to length 1 anyway.
-            return int(1e10)
-
+        # set a very large value here to ensure the validation keep going
+        # and do not exhaust; it will be wrap to length 1 anyway.
+        return int(1e10)

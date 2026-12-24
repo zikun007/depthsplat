@@ -1,3 +1,5 @@
+from typing import cast
+
 import torch
 from jaxtyping import Float
 from torch import Tensor
@@ -14,11 +16,14 @@ def reflect_extrinsics(
 
 
 def reflect_views(views: AnyViews) -> AnyViews:
-    return {
-        **views,
-        "image": views["image"].flip(-1),
-        "extrinsics": reflect_extrinsics(views["extrinsics"]),
-    }
+    return cast(
+        AnyViews,
+        {
+            **views,
+            "image": views["image"].flip(-1),
+            "extrinsics": reflect_extrinsics(views["extrinsics"]),
+        },
+    )
 
 
 def apply_augmentation_shim(
@@ -27,11 +32,14 @@ def apply_augmentation_shim(
 ) -> AnyExample:
     """Randomly augment the training images."""
     # Do not augment with 50% chance.
-    if torch.rand(tuple(), generator=generator) < 0.5:
+    if torch.rand((), generator=generator) < 0.5:
         return example
 
-    return {
-        **example,
-        "context": reflect_views(example["context"]),
-        "target": reflect_views(example["target"]),
-    }
+    return cast(
+        AnyExample,
+        {
+            **example,
+            "context": reflect_views(example["context"]),
+            "target": reflect_views(example["target"]),
+        },
+    )

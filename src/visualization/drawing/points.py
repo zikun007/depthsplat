@@ -1,5 +1,3 @@
-from typing import Optional
-
 import torch
 from einops import repeat
 from jaxtyping import Float
@@ -13,12 +11,12 @@ from .types import Pair, Scalar, Vector, sanitize_scalar, sanitize_vector
 def draw_points(
     image: Float[Tensor, "3 height width"],
     points: Vector,
-    color: Vector = [1, 1, 1],
+    color: Vector = (1, 1, 1),
     radius: Scalar = 1,
     inner_radius: Scalar = 0,
     num_msaa_passes: int = 1,
-    x_range: Optional[Pair] = None,
-    y_range: Optional[Pair] = None,
+    x_range: Pair | None = None,
+    y_range: Pair | None = None,
 ) -> Float[Tensor, "3 height width"]:
     device = image.device
     points = sanitize_vector(points, 2, device)
@@ -52,8 +50,6 @@ def draw_points(
             dim=0,
             index=repeat(arrangement.argmax(dim=1), "s -> s c", c=3),
         )
-        rgba = torch.cat((top_color, mask.any(dim=1).float()[:, None]), dim=-1)
-
-        return rgba
+        return torch.cat((top_color, mask.any(dim=1).float()[:, None]), dim=-1)
 
     return render_over_image(image, color_function, device, num_passes=num_msaa_passes)

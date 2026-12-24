@@ -1,9 +1,9 @@
 import os
-import torch
-import numpy as np
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
+import numpy as np
+import torch
 from PIL import Image
 from pytorch_lightning.loggers.logger import Logger
 from pytorch_lightning.utilities import rank_zero_only
@@ -38,7 +38,7 @@ class LocalLogger(Logger):
         self,
         key: str,
         images: list[Any],
-        step: Optional[int] = None,
+        step: int | None = None,
         **kwargs,
     ):
         # The function signature is the same as the wandb logger's, but the step is

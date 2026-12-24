@@ -1,4 +1,4 @@
-from multiprocessing import RLock
+import threading
 
 import torch
 from jaxtyping import Int64
@@ -7,11 +7,11 @@ from torch.multiprocessing import Manager
 
 
 class StepTracker:
-    lock: RLock
+    lock: threading._RLock  # type: ignore[name-defined]
     step: Int64[Tensor, ""]
 
     def __init__(self):
-        self.lock = Manager().RLock()
+        self.lock = Manager().RLock()  # ty: ignore[invalid-assignment]
         self.step = torch.tensor(0, dtype=torch.int64).share_memory_()
 
     def set_step(self, step: int) -> None:
@@ -20,4 +20,4 @@ class StepTracker:
 
     def get_step(self) -> int:
         with self.lock:
-            return self.step.item()
+            return int(self.step.item())

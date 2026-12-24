@@ -1,0 +1,86 @@
+# =============================================================
+# Ruff configuration — DepthSplat (CVPR 2025)
+#
+# Rules reference: https://docs.astral.sh/ruff/rules/
+# Check:  uv run ruff check .
+# Format: uv run ruff format . / uv run ruff format --check . (repo-wide, enforced)
+#
+# Project layout: `src/` is a namespace package (no `src/__init__.py`) imported
+# as `src.*` from the repository root (entrypoint: `python -m src.main`).
+# =============================================================
+
+line-length = 120
+target-version = "py312"  # matches .python-version / pyproject.toml
+
+# Mark `src` as first-party so isort groups local imports correctly.
+src = ["src"]
+
+extend-exclude = [
+    ".*",
+    "__pycache__",
+    "build",
+    "dist",
+    "*.ipynb",
+]
+
+[lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes (unused imports/variables, undefined names)
+    "I",    # isort (import grouping: stdlib > third-party > first-party)
+    "B",    # flake8-bugbear (mutable defaults, zip without strict, ...)
+    "UP",   # pyupgrade (modern py312 syntax)
+    "SIM",  # flake8-simplify
+    "C4",   # flake8-comprehensions
+    "N",    # pep8-naming
+    "PIE",  # flake8-pie
+    "RET",  # flake8-return
+    "RUF",  # ruff-specific rules
+]
+ignore = [
+    "E501",    # line length is handled by the formatter; don't split long URLs/strings
+    # jaxtyping shape annotations such as `Float[Tensor, "*batch dim"]` are valid
+    # jaxtyping syntax, but ruff parses the strings as forward annotations and
+    # reports F722 (forward-annotation-syntax-error). Keep these annotations.
+    "F722",
+    "SIM108",  # ternary expressions are not always clearer than if/else
+    "N806",    # math/matrix variables keep algorithm notation (B, N, C, C0, ...)
+    "N812",    # `import torch.nn.functional as F` is the universal PyTorch idiom
+    "N816",    # global constants (GAUSSIAN_TRIM, ...)
+    "N817",    # `from scipy.spatial.transform import Rotation as R` is the standard idiom
+]
+fixable = ["ALL"]
+
+[lint.flake8-bugbear]
+# `torch.device("cpu")` is an immutable, side-effect-free constructor commonly
+# used as a default argument (existing API); do not flag it under B008.
+extend-immutable-calls = ["torch.device"]
+
+[lint.per-file-ignores]
+# Unused imports in __init__.py are usually intentional re-exports.
+"__init__.py" = ["F401"]
+
+# Vendored UniMatch / LDM-UNet code (third-party, imported mostly verbatim).
+# Style-only rules are relaxed to keep the vendored diff minimal; correctness
+# rules (undefined names F821, unused imports F401, redefinitions F811, ...)
+# remain enforced.
+"src/model/encoder/unimatch/**/*.py" = [
+    "B006", "B007", "B905",
+    "C408", "C414", "C416",
+    "E712", "E721", "E731", "E741",
+    "I001",
+    "N802", "N803", "N806",
+    "RET503", "RET504", "RET505", "RET506",
+    "RUF005", "RUF013", "RUF036", "RUF059",
+    "SIM101", "SIM103", "SIM105", "SIM201", "SIM210", "SIM401", "SIM910",
+    "UP006", "UP007", "UP008", "UP015", "UP018", "UP032", "UP035", "UP045", "UP046",
+    "W291", "W292", "W293",
+]
+
+[format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+# Keep the vendored UniMatch / LDM-UNet copies close to upstream.
+exclude = ["src/model/encoder/unimatch/**", "*.pyi"]

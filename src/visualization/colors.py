@@ -29,4 +29,7 @@ DISTINCT_COLORS = [
 
 def get_distinct_color(index: int) -> tuple[float, float, float]:
     hex = DISTINCT_COLORS[index % len(DISTINCT_COLORS)]
-    return tuple(x / 255 for x in ImageColor.getcolor(hex, "RGB"))
+    color = ImageColor.getcolor(hex, "RGB")
+    assert isinstance(color, tuple)
+    r, g, b = color[:3]
+    return r / 255, g / 255, b / 255

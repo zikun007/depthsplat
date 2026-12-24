@@ -1,6 +1,6 @@
 from pathlib import Path
 from random import randrange
-from typing import Optional
+from typing import Any
 
 import numpy as np
 import torch
@@ -17,8 +17,9 @@ from ....visualization.colors import get_distinct_color
 from ....visualization.drawing.lines import draw_lines
 from ....visualization.drawing.points import draw_points
 from ....visualization.layout import add_border, hcat, vcat
-# from ...ply_export import export_ply
+from ...ply_export import export_ply
 from ..encoder_depthsplat import EncoderDepthSplat
+
 # from ..epipolar.epipolar_sampler import EpipolarSampling
 from .encoder_visualizer import EncoderVisualizer
 from .encoder_visualizer_depthsplat_cfg import EncoderVisualizerDepthSplatCfg
@@ -30,9 +31,7 @@ def box(
     return add_border(add_border(image), 1, 0)
 
 
-class EncoderVisualizerDepthSplat(
-    EncoderVisualizer[EncoderVisualizerDepthSplatCfg, EncoderDepthSplat]
-):
+class EncoderVisualizerDepthSplat(EncoderVisualizer[EncoderVisualizerDepthSplatCfg, EncoderDepthSplat]):
     def visualize(
         self,
         context: BatchedViews,
@@ -118,7 +117,7 @@ class EncoderVisualizerDepthSplat(
             "overlaps": self.visualize_overlaps(
                 context["image"],
                 visualization_dump["sampling"],
-                visualization_dump.get("is_monocular", None),
+                visualization_dump.get("is_monocular"),
             ),
             "depth": self.visualize_depth(
                 context,
@@ -129,13 +128,13 @@ class EncoderVisualizerDepthSplat(
     def visualize_attention(
         self,
         context_images: Float[Tensor, "batch view 3 height width"],
-        sampling: None,
+        sampling: Any,
         attention: Float[Tensor, "layer bvr head 1 sample"],
     ) -> Float[Tensor, "3 vis_height vis_width"]:
         device = context_images.device
 
         # Pick a random batch element, view, and other view.
-        b, v, ov, r, s, _ = sampling.xy_sample.shape
+        b, v, ov, r, _, _ = sampling.xy_sample.shape
         rb = randrange(b)
         rv = randrange(v)
         rov = randrange(ov)
@@ -155,16 +154,14 @@ class EncoderVisualizerDepthSplat(
         ray_view = draw_points(
             ray_view,
             sampling.xy_ray[rb, rv, rr],
-            [get_distinct_color(i) for i, _ in enumerate(rr)],
+            [get_distinct_color(i) for i, _ in enumerate(rr)],  # ty: ignore[invalid-argument-type]
             radius=3,
             x_range=(0, 1),
             y_range=(0, 1),
         )
 
         # Visualize attention in the sample view.
-        attention = rearrange(
-            attention, "l (b v r) hd () s -> l b v r hd s", b=b, v=v, r=r
-        )
+        attention = rearrange(attention, "l (b v r) hd () s -> l b v r hd s", b=b, v=v, r=r)
         attention = attention[:, rb, rv, rr, :, :]
         num_layers, _, hd, _ = attention.shape
 
@@ -182,12 +179,8 @@ class EncoderVisualizerDepthSplat(
                 # Draw the alternating bucket lines.
                 vis_layer_head = draw_lines(
                     context_images[rb, self.encoder.sampler.index_v[rv, rov]],
-                    rearrange(
-                        sampling.xy_sample_near[rb, rv, rov, rr], "r s xy -> (r s) xy"
-                    ),
-                    rearrange(
-                        sampling.xy_sample_far[rb, rv, rov, rr], "r s xy -> (r s) xy"
-                    ),
+                    rearrange(sampling.xy_sample_near[rb, rv, rov, rr], "r s xy -> (r s) xy"),
+                    rearrange(sampling.xy_sample_far[rb, rv, rov, rr], "r s xy -> (r s) xy"),
                     color,
                     3,
                     cap="butt",
@@ -197,8 +190,7 @@ class EncoderVisualizerDepthSplat(
                 vis_layer.append(vis_layer_head)
             vis.append(add_label(vcat(*vis_layer), f"Layer {il}"))
         vis = add_label(add_border(add_border(hcat(*vis)), 1, 0), "Keys & Values")
-        vis = add_border(hcat(add_label(ray_view, "ray_view"), vis, align="top"))
-        return vis
+        return add_border(hcat(add_label(ray_view, "ray_view"), vis, align="top"))
 
     def visualize_depth(
         self,
@@ -230,15 +222,16 @@ class EncoderVisualizerDepthSplat(
     def visualize_overlaps(
         self,
         context_images: Float[Tensor, "batch view 3 height width"],
-        sampling: None,
-        is_monocular: Optional[Bool[Tensor, "batch view height width"]] = None,
+        sampling: Any,
+        is_monocular: Bool[Tensor, "batch view height width"] | None = None,
     ) -> Float[Tensor, "3 vis_width vis_height"]:
         device = context_images.device
         b, v, _, h, w = context_images.shape
         green = torch.tensor([0.235, 0.706, 0.294], device=device)[..., None, None]
         rb = randrange(b)
         valid = sampling.valid[rb].float()
-        ds = self.encoder.cfg.epipolar_transformer.downscale
+        # Legacy epipolar visualizer path; encoder cfg no longer defines this field.
+        ds = self.encoder.cfg.epipolar_transformer.downscale  # ty: ignore[missing-attribute]
         valid = repeat(
             valid,
             "v ov (h w) -> v ov c (h rh) (w rw)",
@@ -258,7 +251,7 @@ class EncoderVisualizerDepthSplat(
         index, _ = generate_heterogeneous_index(v)
         valid = valid * (green + context_images[index]) / 2
 
-        vis = vcat(*(hcat(im, hcat(*v)) for im, v in zip(context_images, valid)))
+        vis = vcat(*(hcat(im, hcat(*v)) for im, v in zip(context_images, valid, strict=True)))
         vis = add_label(vis, "Context Overlaps")
 
         if is_monocular is not None:
@@ -276,9 +269,7 @@ class EncoderVisualizerDepthSplat(
         b, v, _, h, w = context_images.shape
         rb = randrange(b)
         context_images = context_images[rb]
-        opacities = repeat(
-            opacities[rb], "(v h w spp) -> spp v c h w", v=v, c=3, h=h, w=w
-        )
+        opacities = repeat(opacities[rb], "(v h w spp) -> spp v c h w", v=v, c=3, h=h, w=w)
         colors = rearrange(colors[rb], "(v h w spp) c -> spp v c h w", v=v, h=h, w=w)
 
         # Color-map Gaussian covariawnces.
@@ -290,9 +281,7 @@ class EncoderVisualizerDepthSplat(
             hcat(
                 add_label(box(hcat(*context_images)), "Context"),
                 add_label(box(vcat(*[hcat(*x) for x in opacities])), "Opacities"),
-                add_label(
-                    box(vcat(*[hcat(*x) for x in (colors * opacities)])), "Colors"
-                ),
+                add_label(box(vcat(*[hcat(*x) for x in (colors * opacities)])), "Colors"),
                 add_label(box(vcat(*[hcat(*x) for x in colors])), "Colors (Raw)"),
                 add_label(box(vcat(*[hcat(*x) for x in det])), "Determinant"),
             )
@@ -301,7 +290,7 @@ class EncoderVisualizerDepthSplat(
     def visualize_probabilities(
         self,
         context_images: Float[Tensor, "batch view 3 height width"],
-        sampling: None,
+        sampling: Any,
         pdf: Float[Tensor, "batch view ray sample"],
     ) -> Float[Tensor, "3 vis_height vis_width"]:
         device = context_images.device
@@ -374,7 +363,7 @@ class EncoderVisualizerDepthSplat(
     def visualize_epipolar_samples(
         self,
         context_images: Float[Tensor, "batch view 3 height width"],
-        sampling: None,
+        sampling: Any,
     ) -> Float[Tensor, "3 vis_height vis_width"]:
         device = context_images.device
 
@@ -399,7 +388,7 @@ class EncoderVisualizerDepthSplat(
         ray_view = draw_points(
             ray_view,
             sampling.xy_ray[rb, rv, rr],
-            [get_distinct_color(i) for i, _ in enumerate(rr)],
+            [get_distinct_color(i) for i, _ in enumerate(rr)],  # ty: ignore[invalid-argument-type]
             radius=3,
             x_range=(0, 1),
             y_range=(0, 1),
@@ -452,15 +441,13 @@ class EncoderVisualizerDepthSplat(
         sample_view = draw_points(
             sample_view,
             rearrange(sampling.xy_sample[rb, rv, rov, rr], "r s xy -> (r s) xy"),
-            [get_distinct_color(i // s) for i in range(s * len(rr))],
+            [get_distinct_color(i // s) for i in range(s * len(rr))],  # ty: ignore[invalid-argument-type]
             radius=3,
             x_range=(0, 1),
             y_range=(0, 1),
         )
 
-        return add_border(
-            hcat(add_label(ray_view, "Ray View"), add_label(sample_view, "Sample View"))
-        )
+        return add_border(hcat(add_label(ray_view, "Ray View"), add_label(sample_view, "Sample View")))
 
     def visualize_epipolar_color_samples(
         self,
@@ -498,7 +485,7 @@ class EncoderVisualizerDepthSplat(
         ray_view = draw_points(
             ray_view,
             sampling.xy_ray[rb, rv, rr],
-            [get_distinct_color(i) for i, _ in enumerate(rr)],
+            [get_distinct_color(i) for i, _ in enumerate(rr)],  # ty: ignore[invalid-argument-type]
             radius=3,
             x_range=(0, 1),
             y_range=(0, 1),
@@ -508,7 +495,7 @@ class EncoderVisualizerDepthSplat(
         sample_view = draw_points(
             context_images[rb, self.encoder.sampler.index_v[rv, rov]],
             rearrange(sampling.xy_sample[rb, rv, rov, rr], "r s xy -> (r s) xy"),
-            [get_distinct_color(i // s) for i in range(s * len(rr))],
+            [get_distinct_color(i // s) for i in range(s * len(rr))],  # ty: ignore[invalid-argument-type]
             radius=4,
             x_range=(0, 1),
             y_range=(0, 1),
@@ -522,6 +509,4 @@ class EncoderVisualizerDepthSplat(
             y_range=(0, 1),
         )
 
-        return add_border(
-            hcat(add_label(ray_view, "Ray View"), add_label(sample_view, "Sample View"))
-        )
+        return add_border(hcat(add_label(ray_view, "Ray View"), add_label(sample_view, "Sample View")))

@@ -1,10 +1,12 @@
+from typing import Any, cast
+
 import numpy as np
 import torch
+import torch.nn.functional as F
 from einops import rearrange
 from jaxtyping import Float
 from PIL import Image
 from torch import Tensor
-import torch.nn.functional as F
 
 from ..types import AnyExample, AnyViews
 
@@ -17,7 +19,7 @@ def rescale(
     image_new = (image * 255).clip(min=0, max=255).type(torch.uint8)
     image_new = rearrange(image_new, "c h w -> h w c").detach().cpu().numpy()
     image_new = Image.fromarray(image_new)
-    image_new = image_new.resize((w, h), Image.LANCZOS)
+    image_new = image_new.resize((w, h), Image.Resampling.LANCZOS)
     image_new = np.array(image_new) / 255
     image_new = torch.tensor(image_new, dtype=image.dtype, device=image.device)
     return rearrange(image_new, "h w c -> c h w")
@@ -27,7 +29,7 @@ def center_crop(
     images: Float[Tensor, "*#batch c h w"],
     intrinsics: Float[Tensor, "*#batch 3 3"],
     shape: tuple[int, int],
-    depths: None | Float[Tensor, "*#batch h w"],
+    depths: Float[Tensor, "*#batch h w"] | None,
 ) -> (
     tuple[
         Float[Tensor, "*#batch c h_out w_out"],  # updated images
@@ -65,7 +67,7 @@ def rescale_and_crop(
     images: Float[Tensor, "*#batch c h w"],
     intrinsics: Float[Tensor, "*#batch 3 3"],
     shape: tuple[int, int],
-    depths: None | Float[Tensor, "*#batch h w"],
+    depths: Float[Tensor, "*#batch h w"] | None,
 ) -> (
     tuple[
         Float[Tensor, "*#batch c h_out w_out"],  # updated images
@@ -106,20 +108,27 @@ def rescale_and_crop(
 
 
 def apply_crop_shim_to_views(views: AnyViews, shape: tuple[int, int]) -> AnyViews:
-    images, intrinsics = rescale_and_crop(
-        views["image"], views["intrinsics"], shape, depths=None
+    images, intrinsics = cast(
+        tuple[Any, Any],
+        rescale_and_crop(views["image"], views["intrinsics"], shape, depths=None),
     )
-    return {
-        **views,
-        "image": images,
-        "intrinsics": intrinsics,
-    }
+    return cast(
+        AnyViews,
+        {
+            **views,
+            "image": images,
+            "intrinsics": intrinsics,
+        },
+    )
 
 
 def apply_crop_shim(example: AnyExample, shape: tuple[int, int]) -> AnyExample:
     """Crop images in the example."""
-    return {
-        **example,
-        "context": apply_crop_shim_to_views(example["context"], shape),
-        "target": apply_crop_shim_to_views(example["target"], shape),
-    }
+    return cast(
+        AnyExample,
+        {
+            **example,
+            "context": apply_crop_shim_to_views(example["context"], shape),
+            "target": apply_crop_shim_to_views(example["target"], shape),
+        },
+    )

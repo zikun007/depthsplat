@@ -1,5 +1,6 @@
 from pathlib import Path
 from string import ascii_letters, digits, punctuation
+from typing import Any, cast
 
 import numpy as np
 import torch
@@ -20,17 +21,18 @@ def draw_label(
     device: torch.device = torch.device("cpu"),
 ) -> Float[Tensor, "3 height width"]:
     """Draw a black label on a white background with no border."""
+    font_obj: Any
     try:
-        font = ImageFont.truetype(str(font), font_size)
+        font_obj = ImageFont.truetype(str(font), font_size)
     except OSError:
-        font = ImageFont.load_default()
-    left, _, right, _ = font.getbbox(text)
+        font_obj = ImageFont.load_default()
+    left, _, right, _ = font_obj.getbbox(text)
     width = right - left
-    _, top, _, bottom = font.getbbox(EXPECTED_CHARACTERS)
+    _, top, _, bottom = font_obj.getbbox(EXPECTED_CHARACTERS)
     height = bottom - top
-    image = Image.new("RGB", (width, height), color="white")
+    image = Image.new("RGB", (int(width), int(height)), color="white")
     draw = ImageDraw.Draw(image)
-    draw.text((0, 0), text, font=font, fill="black")
+    draw.text((0, 0), text, font=cast(Any, font_obj), fill="black")
     image = torch.tensor(np.array(image) / 255, dtype=torch.float32, device=device)
     return rearrange(image, "h w c -> c h w")
 

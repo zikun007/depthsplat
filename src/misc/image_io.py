@@ -1,9 +1,8 @@
 import io
 from pathlib import Path
-from typing import Union
-import skvideo.io
 
 import numpy as np
+import skvideo.io
 import torch
 import torchvision.transforms as tf
 from einops import rearrange, repeat
@@ -12,11 +11,9 @@ from matplotlib.figure import Figure
 from PIL import Image
 from torch import Tensor
 
-FloatImage = Union[
-    Float[Tensor, "height width"],
-    Float[Tensor, "channel height width"],
-    Float[Tensor, "batch channel height width"],
-]
+FloatImage = (
+    Float[Tensor, "height width"] | Float[Tensor, "channel height width"] | Float[Tensor, "batch channel height width"]
+)
 
 
 def fig_to_image(
@@ -56,7 +53,7 @@ def prep_image(image: FloatImage) -> UInt8[np.ndarray, "height width channel"]:
 
 def save_image(
     image: FloatImage,
-    path: Union[Path, str],
+    path: Path | str,
 ) -> None:
     """Save an image. Assumed to be in range 0-1."""
 
@@ -69,16 +66,12 @@ def save_image(
 
 
 def load_image(
-    path: Union[Path, str],
+    path: Path | str,
 ) -> Float[Tensor, "3 height width"]:
     return tf.ToTensor()(Image.open(path))[:3]
 
 
-def save_video(
-    images: list[FloatImage],
-    path: Union[Path, str],
-    fps: None | int = None
-) -> None:
+def save_video(images: list[FloatImage], path: Path | str, fps: int | None = None) -> None:
     """Save an image. Assumed to be in range 0-1."""
 
     # Create the parent directory if it doesn't already exist.
@@ -91,14 +84,12 @@ def save_video(
     for image in images:
         frames.append(prep_image(image))
 
-    outputdict = {'-pix_fmt': 'yuv420p', '-crf': '23',
-                  '-vf': f'setpts=1.*PTS'}
-                  
-    if fps is not None:
-        outputdict.update({'-r': str(fps)})
+    outputdict = {"-pix_fmt": "yuv420p", "-crf": "23", "-vf": "setpts=1.*PTS"}
 
-    writer = skvideo.io.FFmpegWriter(path,
-                                     outputdict=outputdict)
+    if fps is not None:
+        outputdict.update({"-r": str(fps)})
+
+    writer = skvideo.io.FFmpegWriter(path, outputdict=outputdict)
     for frame in frames:
         writer.writeFrame(frame)
     writer.close()

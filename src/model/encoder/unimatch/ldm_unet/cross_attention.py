@@ -2,7 +2,6 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import os
-import warnings
 
 
 XFORMERS_ENABLED = os.environ.get("XFORMERS_DISABLED") is None

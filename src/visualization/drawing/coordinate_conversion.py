@@ -1,4 +1,4 @@
-from typing import Optional, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 import torch
 from jaxtyping import Float
@@ -19,8 +19,8 @@ class ConversionFunction(Protocol):
 def generate_conversions(
     shape: tuple[int, int],
     device: torch.device,
-    x_range: Optional[Pair] = None,
-    y_range: Optional[Pair] = None,
+    x_range: Pair | None = None,
+    y_range: Pair | None = None,
 ) -> tuple[
     ConversionFunction,  # conversion from world coordinates to pixel coordinates
     ConversionFunction,  # conversion from pixel coordinates to world coordinates

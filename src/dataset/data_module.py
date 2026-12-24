@@ -1,6 +1,6 @@
 import random
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 import numpy as np
 import torch
@@ -51,8 +51,10 @@ DatasetShim = Callable[[Dataset, Stage], Dataset]
 
 
 def worker_init_fn(worker_id: int) -> None:
-    random.seed(int(torch.utils.data.get_worker_info().seed) % (2**32 - 1))
-    np.random.seed(int(torch.utils.data.get_worker_info().seed) % (2**32 - 1))
+    info = torch.utils.data.get_worker_info()
+    assert info is not None
+    random.seed(int(info.seed) % (2**32 - 1))
+    np.random.seed(int(info.seed) % (2**32 - 1))
 
 
 class DataModule(LightningDataModule):
@@ -77,8 +79,8 @@ class DataModule(LightningDataModule):
         self.dataset_shim = dataset_shim
         self.global_rank = global_rank
 
-    def get_persistent(self, loader_cfg: DataLoaderStageCfg) -> bool | None:
-        return None if loader_cfg.num_workers == 0 else loader_cfg.persistent_workers
+    def get_persistent(self, loader_cfg: DataLoaderStageCfg) -> bool:
+        return loader_cfg.num_workers > 0 and loader_cfg.persistent_workers
 
     def get_generator(self, loader_cfg: DataLoaderStageCfg) -> torch.Generator | None:
         if loader_cfg.seed is None:

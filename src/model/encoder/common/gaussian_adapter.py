@@ -1,10 +1,10 @@
 from dataclasses import dataclass
 
 import torch
+import torch.nn.functional as F
 from einops import einsum, rearrange
 from jaxtyping import Float
 from torch import Tensor, nn
-import torch.nn.functional as F
 
 from ....geometry.projection import get_world_rays
 from ....misc.sh_rotation import rotate_sh
@@ -61,12 +61,14 @@ class GaussianAdapter(nn.Module):
     ) -> Gaussians:
         scales, rotations, sh = raw_gaussians.split((3, 4, 3 * self.d_sh), dim=-1)
 
-        scales = torch.clamp(F.softplus(scales - 4.),
+        scales = torch.clamp(
+            F.softplus(scales - 4.0),
             min=self.cfg.gaussian_scale_min,
             max=self.cfg.gaussian_scale_max,
-            )
+        )
 
-        assert input_images is not None
+        assert intrinsics is not None
+        assert depths is not None
 
         # Normalize the quaternion features to yield a valid quaternion.
         rotations = rotations / (rotations.norm(dim=-1, keepdim=True) + eps)
@@ -79,7 +81,7 @@ class GaussianAdapter(nn.Module):
             # [B, V, H*W, 1, 1, 3]
             imgs = rearrange(input_images, "b v c h w -> b v (h w) () () c")
             # init sh with input images
-            sh[..., 0] = sh[..., 0] + RGB2SH(imgs)
+            sh[..., 0] = sh[..., 0] + rgb_to_sh(imgs)
 
         # Create world-space covariance matrices.
         covariances = build_covariance(scales, rotations)
@@ -123,6 +125,6 @@ class GaussianAdapter(nn.Module):
         return 7 + 3 * self.d_sh
 
 
-def RGB2SH(rgb):
-    C0 = 0.28209479177387814
-    return (rgb - 0.5) / C0
+def rgb_to_sh(rgb):
+    c0 = 0.28209479177387814
+    return (rgb - 0.5) / c0

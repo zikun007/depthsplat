@@ -1,33 +1,37 @@
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Optional, Protocol, runtime_checkable
-
-import moviepy.editor as mpy
-import torch
-import wandb
-from einops import pack, rearrange, repeat, einsum
-from jaxtyping import Float
-from pytorch_lightning import LightningModule
-from pytorch_lightning.loggers.wandb import WandbLogger
-from pytorch_lightning.utilities import rank_zero_only
-from torch import Tensor, nn, optim
-import numpy as np
 import json
+import math
 import os
 import time
-from tqdm import tqdm
-import torch.nn.functional as F
-import math
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol, cast, runtime_checkable
 
+import moviepy.editor as mpy
+import numpy as np
+import torch
+import torch.nn.functional as F
+import wandb
+from einops import pack, rearrange, repeat
+from jaxtyping import Float
+from PIL import Image
+from pytorch_lightning import LightningModule
+from pytorch_lightning.callbacks import ModelCheckpoint
+from pytorch_lightning.loggers.wandb import WandbLogger
+from pytorch_lightning.utilities import rank_zero_only
+from src.visualization.vis_depth import viz_depth_tensor
+from torch import Tensor, nn, optim
+from tqdm import tqdm
+
+from ..dataset import DatasetCfg
 from ..dataset.data_module import get_data_shim
 from ..dataset.types import BatchedExample
-from ..dataset import DatasetCfg
 from ..evaluation.metrics import compute_lpips, compute_psnr, compute_ssim
 from ..global_cfg import get_cfg
 from ..loss import Loss
 from ..misc.benchmarker import Benchmarker
 from ..misc.image_io import prep_image, save_image, save_video
 from ..misc.LocalLogger import LOG_PATH, LocalLogger
+from ..misc.stablize_camera import render_stabilization_path
 from ..misc.step_tracker import StepTracker
 from ..visualization.annotation import add_label
 from ..visualization.camera_trajectory.interpolation import (
@@ -41,12 +45,9 @@ from ..visualization.camera_trajectory.wobble import (
 from ..visualization.color_map import apply_color_map_to_image
 from ..visualization.layout import add_border, hcat, vcat
 from ..visualization.validation_in_3d import render_cameras, render_projections
-from .decoder.decoder import Decoder, DepthRenderingMode, DecoderOutput
+from .decoder.decoder import Decoder, DecoderOutput, DepthRenderingMode
 from .encoder import Encoder
 from .encoder.visualization.encoder_visualizer import EncoderVisualizer
-from src.visualization.vis_depth import viz_depth_tensor
-from PIL import Image
-from ..misc.stablize_camera import render_stabilization_path
 from .ply_export import save_gaussian_ply
 
 
@@ -108,16 +109,16 @@ class TrajectoryFn(Protocol):
 
 
 class ModelWrapper(LightningModule):
-    logger: Optional[WandbLogger]
+    logger: WandbLogger | LocalLogger  # type: ignore[assignment]
     encoder: nn.Module
-    encoder_visualizer: Optional[EncoderVisualizer]
+    encoder_visualizer: EncoderVisualizer | None
     decoder: Decoder
     losses: nn.ModuleList
     optimizer_cfg: OptimizerCfg
     test_cfg: TestCfg
     train_cfg: TrainCfg
     step_tracker: StepTracker | None
-    eval_data_cfg: Optional[DatasetCfg | None]
+    eval_data_cfg: DatasetCfg | None
 
     def __init__(
         self,
@@ -125,11 +126,11 @@ class ModelWrapper(LightningModule):
         test_cfg: TestCfg,
         train_cfg: TrainCfg,
         encoder: Encoder,
-        encoder_visualizer: Optional[EncoderVisualizer],
+        encoder_visualizer: EncoderVisualizer | None,
         decoder: Decoder,
         losses: list[Loss],
         step_tracker: StepTracker | None,
-        eval_data_cfg: Optional[DatasetCfg | None] = None,
+        eval_data_cfg: DatasetCfg | None = None,
     ) -> None:
         super().__init__()
         self.optimizer_cfg = optimizer_cfg
@@ -158,12 +159,9 @@ class ModelWrapper(LightningModule):
         _, _, _, h, w = batch["target"]["image"].shape
 
         # Run the model.
-        gaussians = self.encoder(
-            batch["context"], self.global_step, False, scene_names=batch["scene"]
-        )
+        gaussians = self.encoder(batch["context"], self.global_step, False, scene_names=batch["scene"])
 
         if isinstance(gaussians, dict):
-            pred_depths = gaussians["depths"]
             gaussians = gaussians["gaussians"]
 
         supervise_intermediate_depth = False
@@ -171,16 +169,10 @@ class ModelWrapper(LightningModule):
         if gaussians.means.size(0) != batch["target"]["extrinsics"].size(0):
             supervise_intermediate_depth = True
             assert gaussians.means.size(0) % batch["target"]["extrinsics"].size(0) == 0
-            num_depths = gaussians.means.size(0) // batch["target"]["extrinsics"].size(
-                0
-            )
+            num_depths = gaussians.means.size(0) // batch["target"]["extrinsics"].size(0)
             # add loss to intermediate depth predictions
-            target_extrinsics = torch.cat(
-                [batch["target"]["extrinsics"]] * num_depths, dim=0
-            )
-            target_intrinsics = torch.cat(
-                [batch["target"]["intrinsics"]] * num_depths, dim=0
-            )
+            target_extrinsics = torch.cat([batch["target"]["extrinsics"]] * num_depths, dim=0)
+            target_intrinsics = torch.cat([batch["target"]["intrinsics"]] * num_depths, dim=0)
             target_near = torch.cat([batch["target"]["near"]] * num_depths, dim=0)
             target_far = torch.cat([batch["target"]["far"]] * num_depths, dim=0)
 
@@ -198,19 +190,11 @@ class ModelWrapper(LightningModule):
             # order: intermediate depth, final depth
             output_intermediate = DecoderOutput(
                 color=output_all.color[:-batch_size],
-                depth=(
-                    output_all.depth[:-batch_size]
-                    if output_all.depth is not None
-                    else None
-                ),
+                depth=(output_all.depth[:-batch_size] if output_all.depth is not None else None),
             )
             output = DecoderOutput(
                 color=output_all.color[-batch_size:],
-                depth=(
-                    output_all.depth[-batch_size:]
-                    if output_all.depth is not None
-                    else None
-                ),
+                depth=(output_all.depth[-batch_size:] if output_all.depth is not None else None),
             )
 
         else:
@@ -269,20 +253,14 @@ class ModelWrapper(LightningModule):
                     intermediate_loss = 0
                     for i in range(num_intermediate):
                         curr_output = DecoderOutput(
-                            color=output_intermediate.color[
-                                (batch_size * i) : (batch_size * (i + 1))
-                            ],
+                            color=output_intermediate.color[(batch_size * i) : (batch_size * (i + 1))],
                             depth=(
-                                output_intermediate.depth[
-                                    (batch_size * i) : (batch_size * (i + 1))
-                                ]
+                                output_intermediate.depth[(batch_size * i) : (batch_size * (i + 1))]
                                 if output_intermediate.depth is not None
                                 else None
                             ),
                         )
-                        curr_loss_weight = self.train_cfg.intermediate_loss_weight ** (
-                            num_intermediate - i
-                        )
+                        curr_loss_weight = self.train_cfg.intermediate_loss_weight ** (num_intermediate - i)
 
                         if loss_fn.name == "mse":
                             loss = loss_fn.forward(
@@ -327,16 +305,11 @@ class ModelWrapper(LightningModule):
                             valid_depth_mask=valid_depth_mask,
                         )
                     self.log(f"loss/{loss_fn.name}_intermediate", loss)
-                    total_loss = (
-                        total_loss + self.train_cfg.intermediate_loss_weight * loss
-                    )
+                    total_loss = total_loss + self.train_cfg.intermediate_loss_weight * loss
 
         self.log("loss/total", total_loss)
 
-        if (
-            self.global_rank == 0
-            and self.global_step % self.train_cfg.print_log_every_n_steps == 0
-        ):
+        if self.global_rank == 0 and self.global_step % self.train_cfg.print_log_every_n_steps == 0:
             print(
                 f"train step {self.global_step}; "
                 f"scene = {[x[:20] for x in batch['scene']]}; "
@@ -363,7 +336,8 @@ class ModelWrapper(LightningModule):
         b, v, _, h, w = batch["target"]["image"].shape
         assert b == 1
 
-        pred_depths = None
+        pred_depths: Tensor | None = None
+        output: DecoderOutput | None = None
 
         # save input views for visualization
         if self.test_cfg.save_input_images:
@@ -373,7 +347,7 @@ class ModelWrapper(LightningModule):
 
             input_images = batch["context"]["image"][0]  # [V, 3, H, W]
             index = batch["context"]["index"][0]
-            for idx, color in zip(index, input_images):
+            for idx, color in zip(index, input_images, strict=True):
                 save_image(color, path / "images" / scene / f"color/input_{idx:0>6}.png")
 
         # save depth vis
@@ -393,19 +367,16 @@ class ModelWrapper(LightningModule):
 
             if isinstance(gaussians, dict):
                 pred_depths = gaussians["depths"]
-                if "depth" in batch["context"]:
-                    depth_gt = batch["context"]["depth"]
                 gaussians = gaussians["gaussians"]
 
         # save gaussians
         if self.test_cfg.save_gaussian:
             scene = batch["scene"][0]
-            save_path = Path(get_cfg()['output_dir']) / 'gaussians' / (scene + '.ply')
+            save_path = Path(get_cfg()["output_dir"]) / "gaussians" / (scene + ".ply")
             save_gaussian_ply(gaussians, visualization_dump, batch, save_path)
 
         if not self.train_cfg.forward_depth_only:
             with self.benchmarker.time("decoder", num_calls=v):
-
                 camera_poses = batch["target"]["extrinsics"]
 
                 if self.test_cfg.stablize_camera:
@@ -414,24 +385,14 @@ class ModelWrapper(LightningModule):
                         k_size=self.test_cfg.stab_camera_kernel,
                     )
 
-                    stable_poses = list(
-                        map(
-                            lambda x: np.concatenate(
-                                (x, np.array([[0.0, 0.0, 0.0, 1.0]])), axis=0
-                            ),
-                            stable_poses,
-                        )
-                    )
-                    stable_poses = torch.from_numpy(np.stack(stable_poses, axis=0)).to(
-                        camera_poses
-                    )
+                    stable_poses = [np.concatenate((x, np.array([[0.0, 0.0, 0.0, 1.0]])), axis=0) for x in stable_poses]
+                    stable_poses = torch.from_numpy(np.stack(stable_poses, axis=0)).to(camera_poses)
                     camera_poses = stable_poses.unsqueeze(0)
 
                 if self.test_cfg.render_chunk_size is not None:
                     chunk_size = self.test_cfg.render_chunk_size
                     num_chunks = math.ceil(camera_poses.shape[1] / chunk_size)
 
-                    output = None
                     for i in range(num_chunks):
                         start = chunk_size * i
                         end = chunk_size * (i + 1)
@@ -450,13 +411,12 @@ class ModelWrapper(LightningModule):
                             depth_mode=None,
                         )
 
-                        if i == 0:
+                        if output is None:
                             output = curr_output
                         else:
                             # ignore depth
-                            output.color = torch.cat(
-                                (output.color, curr_output.color), dim=1
-                            )
+                            output.color = torch.cat((output.color, curr_output.color), dim=1)
+                    assert output is not None
 
                 else:
                     output = self.decoder.forward(
@@ -476,26 +436,24 @@ class ModelWrapper(LightningModule):
         # save depth
         if self.test_cfg.save_depth:
             if self.train_cfg.forward_depth_only:
+                assert pred_depths is not None
                 depth = pred_depths[0].cpu().detach()  # [V, H, W]
             else:
-                depth = (
-                    visualization_dump["depth"][0, :, :, :, 0, 0].cpu().detach()
-                )  # [V, H, W]
+                assert visualization_dump is not None
+                depth = visualization_dump["depth"][0, :, :, :, 0, 0].cpu().detach()  # [V, H, W]
 
             index = batch["context"]["index"][0]
 
             if self.test_cfg.save_depth_concat_img:
                 # concat (img0, img1, depth0, depth1)
-                image = batch['context']['image'][0]  # [V, 3, H, W] in [0,1]
+                image = batch["context"]["image"][0]  # [V, 3, H, W] in [0,1]
                 image = rearrange(image, "b c h w -> h (b w) c")  # [H, VW, 3]
                 image_concat = (image.detach().cpu().numpy() * 255).astype(np.uint8)  # [H, VW, 3]
 
                 depth_concat = []
 
-            for idx, depth_i in zip(index, depth):
-                depth_viz = viz_depth_tensor(
-                    1.0 / depth_i, return_numpy=True
-                )  # [H, W, 3]
+            for idx, depth_i in zip(index, depth, strict=True):
+                depth_viz = viz_depth_tensor(1.0 / depth_i, return_numpy=True)  # [H, W, 3]
 
                 if self.test_cfg.save_depth_concat_img:
                     depth_concat.append(depth_viz)
@@ -517,7 +475,7 @@ class ModelWrapper(LightningModule):
                 depth_concat = np.concatenate(depth_concat, axis=1)  # [H, VW, 3]
                 concat = np.concatenate((image_concat, depth_concat), axis=0)  # [2H, VW, 3]
 
-                save_path = path / "images" / scene / "depth" /  f"img_depth_{scene}.png"
+                save_path = path / "images" / scene / "depth" / f"img_depth_{scene}.png"
                 save_dir = os.path.dirname(save_path)
                 os.makedirs(save_dir, exist_ok=True)
                 Image.fromarray(concat).save(save_path)
@@ -525,26 +483,25 @@ class ModelWrapper(LightningModule):
             if self.train_cfg.forward_depth_only:
                 return
 
+        assert output is not None
         images_prob = output.color[0]
         rgb_gt = batch["target"]["image"][0]
 
         # Save images.
         if self.test_cfg.save_image:
             if self.test_cfg.save_gt_image:
-                for index, color, gt in zip(
-                    batch["target"]["index"][0], images_prob, rgb_gt
-                ):
+                for index, color, gt in zip(batch["target"]["index"][0], images_prob, rgb_gt, strict=True):
                     save_image(color, path / "images" / scene / f"color/{index:0>6}.png")
                     save_image(gt, path / "images" / scene / f"color/{index:0>6}_gt.png")
             else:
-                for index, color in zip(batch["target"]["index"][0], images_prob):
+                for index, color in zip(batch["target"]["index"][0], images_prob, strict=True):
                     save_image(color, path / "images" / scene / f"color/{index:0>6}.png")
 
         # save video
         if self.test_cfg.save_video:
             frame_str = "_".join([str(x.item()) for x in batch["context"]["index"][0]])
             save_video(
-                [a for a in images_prob],
+                list(images_prob),
                 path / "videos" / f"{scene}_frame_{frame_str}.mp4",
             )
 
@@ -557,22 +514,16 @@ class ModelWrapper(LightningModule):
             if not self.train_cfg.forward_depth_only:
                 rgb = images_prob
 
-                if f"psnr" not in self.test_step_outputs:
-                    self.test_step_outputs[f"psnr"] = []
-                if f"ssim" not in self.test_step_outputs:
-                    self.test_step_outputs[f"ssim"] = []
-                if f"lpips" not in self.test_step_outputs:
-                    self.test_step_outputs[f"lpips"] = []
+                if "psnr" not in self.test_step_outputs:
+                    self.test_step_outputs["psnr"] = []
+                if "ssim" not in self.test_step_outputs:
+                    self.test_step_outputs["ssim"] = []
+                if "lpips" not in self.test_step_outputs:
+                    self.test_step_outputs["lpips"] = []
 
-                self.test_step_outputs[f"psnr"].append(
-                    compute_psnr(rgb_gt, rgb).mean().item()
-                )
-                self.test_step_outputs[f"ssim"].append(
-                    compute_ssim(rgb_gt, rgb).mean().item()
-                )
-                self.test_step_outputs[f"lpips"].append(
-                    compute_lpips(rgb_gt, rgb).mean().item()
-                )
+                self.test_step_outputs["psnr"].append(compute_psnr(rgb_gt, rgb).mean().item())
+                self.test_step_outputs["ssim"].append(compute_ssim(rgb_gt, rgb).mean().item())
+                self.test_step_outputs["lpips"].append(compute_lpips(rgb_gt, rgb).mean().item())
 
     def on_test_end(self) -> None:
         out_dir = Path(self.test_cfg.output_path)
@@ -592,12 +543,10 @@ class ModelWrapper(LightningModule):
             for tag, times in self.benchmarker.execution_times.items():
                 times = times[int(self.time_skip_steps_dict[tag]) :]
                 saved_scores[tag] = [len(times), np.mean(times)]
-                print(
-                    f"{tag}: {len(times)} calls, avg. {np.mean(times)} seconds per call"
-                )
+                print(f"{tag}: {len(times)} calls, avg. {np.mean(times)} seconds per call")
                 self.time_skip_steps_dict[tag] = 0
 
-            with (out_dir / f"scores_all_avg.json").open("w") as f:
+            with (out_dir / "scores_all_avg.json").open("w") as f:
                 json.dump(saved_scores, f)
             self.benchmarker.clear_history()
         else:
@@ -629,8 +578,6 @@ class ModelWrapper(LightningModule):
 
         if isinstance(gaussians_softmax, dict):
             pred_depths = gaussians_softmax["depths"]
-            if "depth" in batch["context"]:
-                depth_gt = batch["context"]["depth"]  # [B, V, H, W]
             gaussians_softmax = gaussians_softmax["gaussians"]
 
         if not self.train_cfg.forward_depth_only:
@@ -646,7 +593,7 @@ class ModelWrapper(LightningModule):
 
             # Compute validation metrics.
             rgb_gt = batch["target"]["image"][0]
-            for tag, rgb in zip(("val",), (rgb_softmax,)):
+            for tag, rgb in zip(("val",), (rgb_softmax,), strict=True):
                 psnr = compute_psnr(rgb_gt, rgb).mean()
                 self.log(f"val/psnr_{tag}", psnr)
                 lpips = compute_lpips(rgb_gt, rgb).mean()
@@ -680,12 +627,10 @@ class ModelWrapper(LightningModule):
 
             # also concat images
             input_images = batch["context"]["image"][0]  # [N, 3, H, W]
-            concat_img = [img for img in input_images]
+            concat_img = list(input_images)
             concat_img = torch.cat(concat_img, dim=-1) * 255  # [3, H, W*N]
 
-            concat = torch.cat(
-                (concat_img.cpu().detach(), depth_viz), dim=1
-            )  # [3, H*2, W*N]
+            concat = torch.cat((concat_img.cpu().detach(), depth_viz), dim=1)  # [3, H*2, W*N]
 
             self.logger.log_image(
                 "depth",
@@ -724,15 +669,11 @@ class ModelWrapper(LightningModule):
                 )
 
                 # Draw cameras.
-                cameras = hcat(*render_cameras(batch, 256))
-                self.logger.log_image(
-                    "cameras", [prep_image(add_border(cameras))], step=self.global_step
-                )
+                cameras = hcat(*render_cameras(batch, 256))  # ty: ignore[invalid-argument-type]
+                self.logger.log_image("cameras", [prep_image(add_border(cameras))], step=self.global_step)
 
             if self.encoder_visualizer is not None:
-                for k, image in self.encoder_visualizer.visualize(
-                    batch["context"], self.global_step
-                ).items():
+                for k, image in self.encoder_visualizer.visualize(batch["context"], self.global_step).items():
                     self.logger.log_image(k, [prep_image(image)], step=self.global_step)
 
             # Run video validation step.
@@ -752,22 +693,18 @@ class ModelWrapper(LightningModule):
             if self.eval_cnt % self.train_cfg.eval_model_every_n_val == 0:
                 # backup current ckpt before running full test sets eval
                 if self.train_cfg.eval_save_model:
-                    ckpt_saved_path = (
-                        self.trainer.checkpoint_callback.format_checkpoint_name(
-                            dict(
-                                epoch=self.trainer.current_epoch,
-                                step=self.trainer.global_step,
-                            )
-                        )
+                    checkpoint_callback = self.trainer.checkpoint_callback
+                    assert isinstance(checkpoint_callback, ModelCheckpoint)
+                    ckpt_saved_path = checkpoint_callback.format_checkpoint_name(
+                        {
+                            "epoch": torch.tensor(self.trainer.current_epoch),
+                            "step": torch.tensor(self.trainer.global_step),
+                        }
                     )
-                    backup_dir = str(
-                        Path(ckpt_saved_path).parent.parent / "checkpoints_backups"
-                    )
+                    backup_dir = str(Path(ckpt_saved_path).parent.parent / "checkpoints_backups")
                     if self.global_rank == 0:
                         os.makedirs(backup_dir, exist_ok=True)
-                    ckpt_saved_path = os.path.join(
-                        backup_dir, os.path.basename(ckpt_saved_path)
-                    )
+                    ckpt_saved_path = os.path.join(backup_dir, os.path.basename(ckpt_saved_path))
                     # call save_checkpoint on ALL process as suggested by pytorch_lightning
                     self.trainer.save_checkpoint(
                         ckpt_saved_path,
@@ -783,12 +720,8 @@ class ModelWrapper(LightningModule):
     def run_full_test_sets_eval(self) -> None:
         start_t = time.time()
 
-        pred_depths = None
-        depth_gt = None
-
-        full_testsets = self.trainer.datamodule.test_dataloader(
-            dataset_cfg=self.eval_data_cfg
-        )
+        trainer = cast(Any, self.trainer)
+        full_testsets = trainer.datamodule.test_dataloader(dataset_cfg=self.eval_data_cfg)
         scores_dict = {}
 
         if not self.train_cfg.forward_depth_only:
@@ -805,9 +738,7 @@ class ModelWrapper(LightningModule):
                     scores_dict[score_tag][method_tag] = []
 
         self.benchmarker.clear_history()
-        time_skip_first_n_steps = min(
-            self.train_cfg.eval_time_skip_steps, len(full_testsets)
-        )
+        time_skip_first_n_steps = min(self.train_cfg.eval_time_skip_steps, len(full_testsets))
         time_skip_steps_dict = {"encoder": 0, "decoder": 0}
         for batch_idx, batch in tqdm(
             enumerate(full_testsets),
@@ -817,7 +748,7 @@ class ModelWrapper(LightningModule):
                 break
 
             batch = self.data_shim(batch)
-            batch = self.transfer_batch_to_device(batch, "cuda", dataloader_idx=0)
+            batch = self.transfer_batch_to_device(batch, torch.device("cuda"), dataloader_idx=0)
 
             # Render Gaussians.
             b, v, _, h, w = batch["target"]["image"].shape
@@ -834,9 +765,6 @@ class ModelWrapper(LightningModule):
                 )
 
                 if isinstance(gaussians_probabilistic, dict):
-                    pred_depths = gaussians_probabilistic["depths"]
-                    if "depth" in batch["context"]:
-                        depth_gt = batch["context"]["depth"]
                     gaussians_probabilistic = gaussians_probabilistic["gaussians"]
 
             if not self.train_cfg.forward_depth_only:
@@ -871,20 +799,14 @@ class ModelWrapper(LightningModule):
 
                 # Compute validation metrics.
                 rgb_gt = batch["target"]["image"][0]
-                for tag, rgb in zip(tags, rgbs):
-                    scores_dict["psnr"][tag].append(
-                        compute_psnr(rgb_gt, rgb).mean().item()
-                    )
-                    scores_dict["lpips"][tag].append(
-                        compute_lpips(rgb_gt, rgb).mean().item()
-                    )
-                    scores_dict["ssim"][tag].append(
-                        compute_ssim(rgb_gt, rgb).mean().item()
-                    )
+                for tag, rgb in zip(tags, rgbs, strict=True):
+                    scores_dict["psnr"][tag].append(compute_psnr(rgb_gt, rgb).mean().item())
+                    scores_dict["lpips"][tag].append(compute_lpips(rgb_gt, rgb).mean().item())
+                    scores_dict["ssim"][tag].append(compute_ssim(rgb_gt, rgb).mean().item())
 
         # summarise scores and log to logger
         for score_tag, methods in scores_dict.items():
-            for method_tag, cur_scores in methods.items():
+            for _method_tag, cur_scores in methods.items():
                 if len(cur_scores) > 0:
                     cur_mean = sum(cur_scores) / len(cur_scores)
                     self.log(f"test/{score_tag}", cur_mean)
@@ -904,7 +826,7 @@ class ModelWrapper(LightningModule):
         # Two views are needed to get the wobble radius.
         _, v, _, _ = batch["context"]["extrinsics"].shape
         if v != 2:
-            return
+            return None
 
         def trajectory_fn(t):
             origin_a = batch["context"]["extrinsics"][:, 0, :3, 3]
@@ -931,20 +853,12 @@ class ModelWrapper(LightningModule):
         def trajectory_fn(t):
             extrinsics = interpolate_extrinsics(
                 batch["context"]["extrinsics"][0, 0],
-                (
-                    batch["context"]["extrinsics"][0, 1]
-                    if v == 2
-                    else batch["target"]["extrinsics"][0, 0]
-                ),
+                (batch["context"]["extrinsics"][0, 1] if v == 2 else batch["target"]["extrinsics"][0, 0]),
                 t,
             )
             intrinsics = interpolate_intrinsics(
                 batch["context"]["intrinsics"][0, 0],
-                (
-                    batch["context"]["intrinsics"][0, 1]
-                    if v == 2
-                    else batch["target"]["intrinsics"][0, 0]
-                ),
+                (batch["context"]["intrinsics"][0, 1] if v == 2 else batch["target"]["intrinsics"][0, 0]),
                 t,
             )
             return extrinsics[None], intrinsics[None]
@@ -956,7 +870,7 @@ class ModelWrapper(LightningModule):
         # Two views are needed to get the wobble radius.
         _, v, _, _ = batch["context"]["extrinsics"].shape
         if v != 2:
-            return
+            return None
 
         def trajectory_fn(t):
             origin_a = batch["context"]["extrinsics"][:, 0, :3, 3]
@@ -970,20 +884,12 @@ class ModelWrapper(LightningModule):
             )
             extrinsics = interpolate_extrinsics(
                 batch["context"]["extrinsics"][0, 0],
-                (
-                    batch["context"]["extrinsics"][0, 1]
-                    if v == 2
-                    else batch["target"]["extrinsics"][0, 0]
-                ),
+                (batch["context"]["extrinsics"][0, 1] if v == 2 else batch["target"]["extrinsics"][0, 0]),
                 t * 5 - 2,
             )
             intrinsics = interpolate_intrinsics(
                 batch["context"]["intrinsics"][0, 0],
-                (
-                    batch["context"]["intrinsics"][0, 1]
-                    if v == 2
-                    else batch["target"]["intrinsics"][0, 0]
-                ),
+                (batch["context"]["intrinsics"][0, 1] if v == 2 else batch["target"]["intrinsics"][0, 0]),
                 t * 5 - 2,
             )
             return extrinsics @ tf, intrinsics[None]
@@ -1032,12 +938,10 @@ class ModelWrapper(LightningModule):
 
         near = repeat(batch["context"]["near"][:, 0], "b -> b v", v=num_frames)
         far = repeat(batch["context"]["far"][:, 0], "b -> b v", v=num_frames)
-        output_prob = self.decoder.forward(
-            gaussians_prob, extrinsics, intrinsics, near, far, (h, w), "depth"
-        )
+        output_prob = self.decoder.forward(gaussians_prob, extrinsics, intrinsics, near, far, (h, w), "depth")
+        assert output_prob.depth is not None
         images_prob = [
-            vcat(rgb, depth)
-            for rgb, depth in zip(output_prob.color[0], depth_map(output_prob.depth[0]))
+            vcat(rgb, depth) for rgb, depth in zip(output_prob.color[0], depth_map(output_prob.depth[0]), strict=True)
         ]
 
         images = [
@@ -1046,16 +950,14 @@ class ModelWrapper(LightningModule):
                     add_label(image_prob, "Prediction"),
                 )
             )
-            for image_prob, _ in zip(images_prob, images_prob)
+            for image_prob, _ in zip(images_prob, images_prob, strict=True)
         ]
 
         video = torch.stack(images)
         video = (video.clip(min=0, max=1) * 255).type(torch.uint8).cpu().numpy()
         if loop_reverse:
             video = pack([video, video[::-1][1:-1]], "* c h w")[0]
-        visualizations = {
-            f"video/{name}": wandb.Video(video[None], fps=30, format="mp4")
-        }
+        visualizations = {f"video/{name}": wandb.Video(video[None], fps=30, format="mp4")}
 
         # Since the PyTorch Lightning doesn't support video logging, log to wandb directly.
         try:
@@ -1063,13 +965,12 @@ class ModelWrapper(LightningModule):
         except Exception:
             assert isinstance(self.logger, LocalLogger)
             for key, value in visualizations.items():
-                tensor = value._prepare_video(value.data)
-                clip = mpy.ImageSequenceClip(list(tensor), fps=value._fps)
+                video = cast(Any, value)
+                tensor = video._prepare_video(video.data)
+                clip = mpy.ImageSequenceClip(list(tensor), fps=video._fps)
                 dir = LOG_PATH / key
                 dir.mkdir(exist_ok=True, parents=True)
-                clip.write_videofile(
-                    str(dir / f"{self.global_step:0>6}.mp4"), logger=None
-                )
+                clip.write_videofile(str(dir / f"{self.global_step:0>6}.mp4"), logger=None)
 
     def configure_optimizers(self):
         if self.optimizer_cfg.lr_monodepth > 0:

@@ -8,7 +8,8 @@
 Images are assumed to be float32 tensors with shape (channel, height, width).
 """
 
-from typing import Any, Generator, Iterable, Literal, Optional, Union
+from collections.abc import Generator, Iterable
+from typing import Any, Literal
 
 import torch
 import torch.nn.functional as F
@@ -17,14 +18,7 @@ from torch import Tensor
 
 Alignment = Literal["start", "center", "end"]
 Axis = Literal["horizontal", "vertical"]
-Color = Union[
-    int,
-    float,
-    Iterable[int],
-    Iterable[float],
-    Float[Tensor, "#channel"],
-    Float[Tensor, ""],
-]
+Color = int | float | Iterable[int] | Iterable[float] | Float[Tensor, "#channel"] | Float[Tensor, ""]
 
 
 def _sanitize_color(color: Color) -> Float[Tensor, "#channel"]:
@@ -87,15 +81,11 @@ def overlay(
 
     # Compute spacing on the main dimension.
     main_dim = _get_main_dim(main_axis)
-    main_slice = _compute_offset(
-        base.shape[main_dim], overlay.shape[main_dim], main_axis_alignment
-    )
+    main_slice = _compute_offset(base.shape[main_dim], overlay.shape[main_dim], main_axis_alignment)
 
     # Compute spacing on the cross dimension.
     cross_dim = _get_cross_dim(main_axis)
-    cross_slice = _compute_offset(
-        base.shape[cross_dim], overlay.shape[cross_dim], cross_axis_alignment
-    )
+    cross_slice = _compute_offset(base.shape[cross_dim], overlay.shape[cross_dim], cross_axis_alignment)
 
     # Combine the slices and paste the overlay onto the base accordingly.
     selector = [..., None, None]
@@ -108,7 +98,7 @@ def overlay(
 
 def cat(
     main_axis: Axis,
-    *images: Iterable[Float[Tensor, "channel _ _"]],
+    *images: Float[Tensor, "channel _ _"],
     align: Alignment = "center",
     gap: int = 8,
     gap_color: Color = 1,
@@ -147,7 +137,7 @@ def cat(
 
 
 def hcat(
-    *images: Iterable[Float[Tensor, "channel _ _"]],
+    *images: Float[Tensor, "channel _ _"],
     align: Literal["start", "center", "end", "top", "bottom"] = "start",
     gap: int = 8,
     gap_color: Color = 1,
@@ -169,7 +159,7 @@ def hcat(
 
 
 def vcat(
-    *images: Iterable[Float[Tensor, "channel _ _"]],
+    *images: Float[Tensor, "channel _ _"],
     align: Literal["start", "center", "end", "left", "right"] = "start",
     gap: int = 8,
     gap_color: Color = 1,
@@ -197,9 +187,7 @@ def add_border(
 ) -> Float[Tensor, "channel new_height new_width"]:
     color = _sanitize_color(color).to(image)
     c, h, w = image.shape
-    result = torch.empty(
-        (c, h + 2 * border, w + 2 * border), dtype=torch.float32, device=image.device
-    )
+    result = torch.empty((c, h + 2 * border, w + 2 * border), dtype=torch.float32, device=image.device)
     result[:] = color[:, None, None]
     result[:, border : h + border, border : w + border] = image
     return result
@@ -207,9 +195,9 @@ def add_border(
 
 def resize(
     image: Float[Tensor, "channel height width"],
-    shape: Optional[tuple[int, int]] = None,
-    width: Optional[int] = None,
-    height: Optional[int] = None,
+    shape: tuple[int, int] | None = None,
+    width: int | None = None,
+    height: int | None = None,
 ) -> Float[Tensor, "channel new_height new_width"]:
     assert (shape is not None) + (width is not None) + (height is not None) == 1
     _, h, w = image.shape
@@ -224,5 +212,6 @@ def resize(
         shape,
         mode="bilinear",
         align_corners=False,
-        antialias="bilinear",
+        # torch accepts a mode string for antialias in some builds; typed as bool.
+        antialias="bilinear",  # ty: ignore[invalid-argument-type]
     )[0]

@@ -33,6 +33,8 @@ def download_checkpoint(
             break
 
     # Download the checkpoint.
+    if chosen is None:
+        raise ValueError(f"No checkpoint artifact found for run {run_id}")
     download_dir.mkdir(exist_ok=True, parents=True)
     root = download_dir / run_id
     chosen.download(root=root)

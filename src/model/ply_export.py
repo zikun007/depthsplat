@@ -38,11 +38,11 @@ def export_ply(
     means = einsum(view_rotation, means, "i j, ... j -> ... i")
 
     # Apply the rotation to the Gaussian rotations.
-    rotations = R.from_quat(rotations.detach().cpu().numpy()).as_matrix()
-    rotations = view_rotation.detach().cpu().numpy() @ rotations
-    rotations = R.from_matrix(rotations).as_quat()
-    x, y, z, w = rearrange(rotations, "g xyzw -> xyzw g")
-    rotations = np.stack((w, x, y, z), axis=-1)
+    rotation_matrices = R.from_quat(rotations.detach().cpu().numpy()).as_matrix()
+    rotation_matrices = view_rotation.detach().cpu().numpy() @ rotation_matrices
+    rotation_quats = R.from_matrix(rotation_matrices).as_quat(canonical=False)
+    x, y, z, w = rearrange(rotation_quats, "g xyzw -> xyzw g")
+    rotations_np = np.stack((w, x, y, z), axis=-1)
 
     # Since our axes are swizzled for the spherical harmonics, we only export the DC band
     harmonics_view_invariant = harmonics[..., 0]
@@ -55,22 +55,20 @@ def export_ply(
         harmonics_view_invariant.detach().cpu().contiguous().numpy(),
         torch.logit(opacities[..., None]).detach().cpu().numpy(),
         scales.log().detach().cpu().numpy(),
-        rotations,
+        rotations_np,
     )
     attributes = np.concatenate(attributes, axis=1)
     elements[:] = list(map(tuple, attributes))
     path.parent.mkdir(exist_ok=True, parents=True)
     PlyData([PlyElement.describe(elements, "vertex")]).write(path)
-    
+
 
 def save_gaussian_ply(gaussians, visualization_dump, example, save_path):
 
     v, _, h, w = example["context"]["image"].shape[1:]
 
     # Transform means into camera space.
-    means = rearrange(
-        gaussians.means, "() (v h w spp) xyz -> h w spp v xyz", v=v, h=h, w=w
-    )
+    means = rearrange(gaussians.means, "() (v h w spp) xyz -> h w spp v xyz", v=v, h=h, w=w)
 
     # Create a mask to filter the Gaussians. throw away Gaussians at the
     # borders, since they're generally of lower quality.
@@ -79,9 +77,7 @@ def save_gaussian_ply(gaussians, visualization_dump, example, save_path):
     mask[GAUSSIAN_TRIM:-GAUSSIAN_TRIM, GAUSSIAN_TRIM:-GAUSSIAN_TRIM, :, :] = 1
 
     def trim(element):
-        element = rearrange(
-            element, "() (v h w spp) ... -> h w spp v ...", v=v, h=h, w=w
-        )
+        element = rearrange(element, "() (v h w spp) ... -> h w spp v ...", v=v, h=h, w=w)
         return element[mask][None]
 
     # convert the rotations from camera space to world space as required
@@ -95,14 +91,10 @@ def save_gaussian_ply(gaussians, visualization_dump, example, save_path):
     )
     c2w_mat = c2w_mat[mask]  # apply trim
 
-    cam_rotations_np = R.from_quat(
-        cam_rotations.detach().cpu().numpy()
-    ).as_matrix()
+    cam_rotations_np = R.from_quat(cam_rotations.detach().cpu().numpy()).as_matrix()
     world_mat = c2w_mat.detach().cpu().numpy() @ cam_rotations_np
-    world_rotations = R.from_matrix(world_mat).as_quat()
-    world_rotations = torch.from_numpy(world_rotations).to(
-        visualization_dump["scales"]
-    )
+    world_rotations = R.from_matrix(world_mat).as_quat(canonical=False)
+    world_rotations = torch.from_numpy(world_rotations).to(visualization_dump["scales"])
 
     export_ply(
         example["context"]["extrinsics"][0, 0],
@@ -113,5 +105,3 @@ def save_gaussian_ply(gaussians, visualization_dump, example, save_path):
         trim(gaussians.opacities)[0],
         save_path,
     )
-
-

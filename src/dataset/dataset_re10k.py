@@ -3,9 +3,8 @@ from dataclasses import dataclass
 from functools import cached_property
 from io import BytesIO
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Literal, cast
 
-import numpy as np
 import torch
 import torchvision.transforms as tf
 from einops import rearrange, repeat
@@ -18,7 +17,7 @@ from ..geometry.projection import get_fov
 from .dataset import DatasetCfgCommon
 from .shims.augmentation_shim import apply_augmentation_shim
 from .shims.crop_shim import apply_crop_shim
-from .types import Stage
+from .types import BatchedExample, Stage
 from .view_sampler import ViewSampler
 
 
@@ -39,7 +38,7 @@ class DatasetRE10kCfg(DatasetCfgCommon):
     shuffle_val: bool = True
     train_times_per_scene: int = 1
     highres: bool = False
-    use_index_to_load_chunk: Optional[bool] = False
+    use_index_to_load_chunk: bool | None = False
 
 
 class DatasetRE10k(IterableDataset):
@@ -70,16 +69,14 @@ class DatasetRE10k(IterableDataset):
 
         # Collect chunks.
         self.chunks = []
-        for i, root in enumerate(cfg.roots):
+        for root in cfg.roots:
             root = root / self.data_stage
             if self.cfg.use_index_to_load_chunk:
-                with open(root / "index.json", "r") as f:
+                with open(root / "index.json") as f:
                     json_dict = json.load(f)
-                root_chunks = sorted(list(set(json_dict.values())))
+                root_chunks = sorted(set(json_dict.values()))
             else:
-                root_chunks = sorted(
-                    [path for path in root.iterdir() if path.suffix == ".torch"]
-                )
+                root_chunks = sorted([path for path in root.iterdir() if path.suffix == ".torch"])
 
             self.chunks.extend(root_chunks)
         if self.cfg.overfit_to_scene is not None:
@@ -87,7 +84,7 @@ class DatasetRE10k(IterableDataset):
             self.chunks = [chunk_path] * len(self.chunks)
         if self.stage == "test":
             # testing on a subset for fast speed
-            self.chunks = self.chunks[::cfg.test_chunk_interval]
+            self.chunks = self.chunks[:: cfg.test_chunk_interval]
 
     def shuffle(self, lst: list) -> list:
         indices = torch.randperm(len(lst))
@@ -120,11 +117,7 @@ class DatasetRE10k(IterableDataset):
             if self.stage in (("train", "val") if self.cfg.shuffle_val else ("train")):
                 chunk = self.shuffle(chunk)
 
-            times_per_scene = (
-                1
-                if self.stage == "test"
-                else self.cfg.train_times_per_scene
-            )
+            times_per_scene = 1 if self.stage == "test" else self.cfg.train_times_per_scene
 
             for run_idx in range(int(times_per_scene * len(chunk))):
                 example = chunk[run_idx // times_per_scene]
@@ -146,13 +139,9 @@ class DatasetRE10k(IterableDataset):
                     continue
 
                 # Load the images.
-                context_images = [
-                    example["images"][index.item()] for index in context_indices
-                ]
+                context_images = [example["images"][index.item()] for index in context_indices]
                 context_images = self.convert_images(context_images)
-                target_images = [
-                    example["images"][index.item()] for index in target_indices
-                ]
+                target_images = [example["images"][index.item()] for index in target_indices]
                 target_images = self.convert_images(target_images)
 
                 # Skip the example if the images don't have the right shape.
@@ -171,7 +160,7 @@ class DatasetRE10k(IterableDataset):
                     continue
 
                 nf_scale = 1.0
-                example = {
+                example: BatchedExample = {
                     "context": {
                         "extrinsics": extrinsics[context_indices],
                         "intrinsics": intrinsics[context_indices],
@@ -192,8 +181,9 @@ class DatasetRE10k(IterableDataset):
                 }
 
                 if self.stage == "train" and self.cfg.augment:
-                    example = apply_augmentation_shim(example)
-                yield apply_crop_shim(example, tuple(self.cfg.image_shape))
+                    example = cast(BatchedExample, apply_augmentation_shim(example))
+                shape = (self.cfg.image_shape[0], self.cfg.image_shape[1])
+                yield apply_crop_shim(example, shape)
 
     def convert_poses(
         self,
@@ -227,7 +217,7 @@ class DatasetRE10k(IterableDataset):
             image = Image.open(BytesIO(image.numpy().tobytes()))
             torch_images.append(self.to_tensor(image))
         return torch.stack(torch_images)
-    
+
     def get_bound(
         self,
         bound: Literal["near", "far"],
@@ -251,7 +241,7 @@ class DatasetRE10k(IterableDataset):
         if self.cfg.overfit_to_scene is not None:
             data_stages = ("test", "train")
         for data_stage in data_stages:
-            for i, root in enumerate(self.cfg.roots):
+            for root in self.cfg.roots:
                 # Load the root's index.
                 with (root / data_stage / "index.json").open("r") as f:
                     index = json.load(f)

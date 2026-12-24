@@ -1,18 +1,13 @@
-from typing import Iterable, Union
+from collections.abc import Iterable
 
 import torch
 from einops import repeat
 from jaxtyping import Float, Shaped
 from torch import Tensor
 
-Real = Union[float, int]
+Real = float | int
 
-Vector = Union[
-    Real,
-    Iterable[Real],
-    Shaped[Tensor, "3"],
-    Shaped[Tensor, "batch 3"],
-]
+Vector = Real | Iterable[Real] | Shaped[Tensor, "3"] | Shaped[Tensor, "batch 3"]
 
 
 def sanitize_vector(
@@ -33,12 +28,7 @@ def sanitize_vector(
     return vector
 
 
-Scalar = Union[
-    Real,
-    Iterable[Real],
-    Shaped[Tensor, ""],
-    Shaped[Tensor, " batch"],
-]
+Scalar = Real | Iterable[Real] | Shaped[Tensor, ""] | Shaped[Tensor, " batch"]
 
 
 def sanitize_scalar(scalar: Scalar, device: torch.device) -> Float[Tensor, "*#batch"]:
@@ -52,10 +42,7 @@ def sanitize_scalar(scalar: Scalar, device: torch.device) -> Float[Tensor, "*#ba
     return scalar
 
 
-Pair = Union[
-    Iterable[Real],
-    Shaped[Tensor, "2"],
-]
+Pair = Iterable[Real] | Shaped[Tensor, "2"]
 
 
 def sanitize_pair(pair: Pair, device: torch.device) -> Float[Tensor, "2"]:

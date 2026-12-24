@@ -1,5 +1,3 @@
-from typing import Optional
-
 import torch
 from einops import einsum, rearrange, repeat
 from jaxtyping import Float
@@ -16,8 +14,8 @@ def draw_cameras(
     extrinsics: Float[Tensor, "batch 4 4"],
     intrinsics: Float[Tensor, "batch 3 3"],
     color: Float[Tensor, "batch 3"],
-    near: Optional[Scalar] = None,
-    far: Optional[Scalar] = None,
+    near: Scalar | None = None,
+    far: Scalar | None = None,
     margin: float = 0.1,  # relative to AABB
     frustum_scale: float = 0.05,  # relative to image resolution
 ) -> Float[Tensor, "3 3 height width"]:
@@ -25,18 +23,16 @@ def draw_cameras(
 
     # Compute scene bounds.
     minima, maxima = compute_aabb(extrinsics, intrinsics, near, far)
-    scene_minima, scene_maxima = compute_equal_aabb_with_margin(
-        minima, maxima, margin=margin
-    )
+    scene_minima, scene_maxima = compute_equal_aabb_with_margin(minima, maxima, margin=margin)
     span = (scene_maxima - scene_minima).max()
 
     # Compute frustum locations.
     corner_depth = (span * frustum_scale)[None]
     frustum_corners = unproject_frustum_corners(extrinsics, intrinsics, corner_depth)
     if near is not None:
-        near_corners = unproject_frustum_corners(extrinsics, intrinsics, near)
+        near_corners = unproject_frustum_corners(extrinsics, intrinsics, sanitize_scalar(near, device))
     if far is not None:
-        far_corners = unproject_frustum_corners(extrinsics, intrinsics, far)
+        far_corners = unproject_frustum_corners(extrinsics, intrinsics, sanitize_scalar(far, device))
 
     # Project the cameras onto each axis-aligned plane.
     projections = []
@@ -49,14 +45,16 @@ def draw_cameras(
         image_x_axis = (projected_axis + 1) % 3
         image_y_axis = (projected_axis + 2) % 3
 
-        def project(points: Float[Tensor, "*batch 3"]) -> Float[Tensor, "*batch 2"]:
+        def project(
+            points: Float[Tensor, "*batch 3"],
+            image_x_axis=image_x_axis,
+            image_y_axis=image_y_axis,
+        ) -> Float[Tensor, "*batch 2"]:
             x = points[..., image_x_axis]
             y = points[..., image_y_axis]
             return torch.stack([x, y], dim=-1)
 
-        x_range, y_range = torch.stack(
-            (project(scene_minima), project(scene_maxima)), dim=-1
-        )
+        x_range, y_range = torch.stack((project(scene_minima), project(scene_maxima)), dim=-1)
 
         # Draw near and far planes.
         if near is not None:
@@ -123,8 +121,8 @@ def draw_cameras(
 def compute_aabb(
     extrinsics: Float[Tensor, "batch 4 4"],
     intrinsics: Float[Tensor, "batch 3 3"],
-    near: Optional[Scalar] = None,
-    far: Optional[Scalar] = None,
+    near: Scalar | None = None,
+    far: Scalar | None = None,
 ) -> tuple[
     Float[Tensor, "3"],  # minima of the scene
     Float[Tensor, "3"],  # maxima of the scene

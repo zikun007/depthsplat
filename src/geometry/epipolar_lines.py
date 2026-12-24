@@ -1,5 +1,6 @@
 import itertools
-from typing import Iterable, Literal, Optional, TypedDict
+from collections.abc import Iterable
+from typing import Literal, TypedDict
 
 import torch
 from einops import einsum, repeat
@@ -108,7 +109,7 @@ def _compare_projections(
     intersections: Iterable[PointProjection],
     reduction: Literal["min", "max"],
 ) -> PointProjection:
-    intersections = {k: v.clone() for k, v in default_collate(intersections).items()}
+    intersections = {k: v.clone() for k, v in default_collate(list(intersections)).items()}
     t = intersections["t"]
     xy = intersections["xy"]
     valid = intersections["valid"]
@@ -159,8 +160,8 @@ def project_rays(
     directions: Float[Tensor, "*#batch 3"],
     extrinsics: Float[Tensor, "*#batch 4 4"],
     intrinsics: Float[Tensor, "*#batch 3 3"],
-    near: Optional[Float[Tensor, "*#batch"]] = None,
-    far: Optional[Float[Tensor, "*#batch"]] = None,
+    near: Float[Tensor, "*#batch"] | None = None,
+    far: Float[Tensor, "*#batch"] | None = None,
     epsilon: float = 1e-6,
 ) -> RaySegmentProjection:
     # Transform the rays into camera space.
@@ -248,7 +249,7 @@ def project_rays(
         result["xy_max"][mask] = max_value["xy"][mask]
         result["overlaps_image"][mask] = (min_value["valid"] & max_value["valid"])[mask]
 
-    return result
+    return result  # ty: ignore[invalid-explicit-return]
 
 
 class RaySegmentProjection(TypedDict):
